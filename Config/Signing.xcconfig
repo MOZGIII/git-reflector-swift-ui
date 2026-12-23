@@ -1,0 +1,12 @@
+// How the app, its extension and its tests are signed.
+//
+// As it is here, ad hoc: no account and no certificate, which is enough to build, to run and
+// to test on the Mac that built it. To sign as yourself, copy Local.xcconfig.example to
+// Local.xcconfig, which git doesn't keep, and say there who you are.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+// Last, so that what it says is what counts. No error if it isn't there.
+#include? "Local.xcconfig"

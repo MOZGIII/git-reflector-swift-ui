@@ -1,0 +1,34 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ wants to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ wants to %2$@"
+          }
+        }
+      }
+    },
+    "Allow" : {
+
+    },
+    "Deny" : {
+
+    },
+    "Dismiss" : {
+
+    },
+    "From %@" : {
+
+    },
+    "Refused in" : {
+
+    },
+    "Show" : {
+
+    }
+  },
+  "version" : "1.0"
+}

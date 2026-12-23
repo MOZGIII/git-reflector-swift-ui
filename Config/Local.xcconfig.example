@@ -1,0 +1,10 @@
+// Copy to Local.xcconfig, next to this file, and fill in. Git doesn't keep that file, so
+// what is yours stays with you.
+
+// The team to sign as: the ten characters that Xcode's Accounts settings and
+// developer.apple.com show as the Team ID.
+DEVELOPMENT_TEAM = ABCDE12345
+
+// What to sign with: "Apple Development" to run on your own Macs, "Developer ID Application"
+// for an app to hand to others.
+CODE_SIGN_IDENTITY = Apple Development

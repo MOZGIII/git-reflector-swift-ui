@@ -1,0 +1,491 @@
+import AppKit
+import ReflectorKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The settings, a tab for each thing they are about.
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            Tab("General", systemImage: "gearshape") { GeneralSettings() }
+            Tab("Connection", systemImage: "point.3.connected.trianglepath.dotted") { ConnectionSettings() }
+            Tab("Prompts", systemImage: "hand.raised") { PromptSettings() }
+            Tab("Unknown Keys", systemImage: "key") { NoticeSettings(kind: .unknownKeys) }
+            Tab("Access Refusals", systemImage: "nosign") { NoticeSettings(kind: .refusals) }
+            Tab("Editor", systemImage: "pencil.and.outline") { EditorSettings() }
+            Tab("Service", systemImage: "gearshape.2") { ServiceSettings() }
+        }
+        .frame(width: 560)
+        .background(KeptOnScreen())
+    }
+}
+
+/// Where the reflector is.
+struct GeneralSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SettingsPage {
+            PaneSection {
+                PaneToggle(
+                    "Start at login",
+                    isOn: Binding(get: { model.startsAtLogin }, set: { model.setStartsAtLogin($0) })
+                )
+                LoginItemTrouble().paneRowPadding()
+            } footer: {
+                PaneNote("Started at login, the app is in the menu bar and opens no window.")
+            }
+
+        }
+        .onAppear {
+            model.checkLoginItem()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.checkLoginItem()
+        }
+    }
+}
+
+/// How the user is told of unknown keys, or of access refusals: the same choices for each.
+struct NoticeSettings: View {
+    @Environment(AppModel.self) private var model
+    var kind: NoticeKind
+
+    private var choices: Binding<NoticeChoices> {
+        Binding(
+            get: { model.choices(for: kind) },
+            set: { if kind == .unknownKeys { model.unknownKeyNotices = $0 } else { model.refusalNotices = $0 } })
+    }
+
+    var body: some View {
+        let choices = choices
+        SettingsPage {
+            PaneSection {
+                PaneToggle(
+                    kind == .unknownKeys ? "Notify of unknown keys" : "Notify of access refusals",
+                    isOn: choices.notifies)
+                if choices.wrappedValue.notifies, model.notificationPermission == .denied {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("macOS has notifications turned off for Git Reflector", systemImage: "bell.slash.fill")
+                            .foregroundStyle(.orange)
+                        Button("Open Notification Settings…") { model.openNotificationSettings() }
+                    }
+                    .accessibilityElement(children: .contain)
+                    .paneRowPadding()
+                }
+            } footer: {
+                PaneNote(
+                    "Once for each, not every time it comes again. Click the notification to see it in the app.")
+            }
+
+            PaneSection {
+                PaneToggle("Show in the panel", isOn: choices.inPanel)
+            } footer: {
+                PaneNote(
+                    "With a button to show it in the app and one to dismiss it. The panel is where Prompts puts it.")
+            }
+
+            PaneSection {
+                PaneToggle("Show as a Live Activity", isOn: choices.asLiveActivity)
+                    .disabled(model.liveActivityTrouble == .needsNewerSystem)
+                PanePicker("It goes away after", selection: choices.liveActivitySeconds) {
+                    Text("10 seconds").tag(10)
+                    Text("30 seconds").tag(30)
+                    Text("1 minute").tag(60)
+                    Text("5 minutes").tag(300)
+                    Text("Only when dismissed").tag(0)
+                }
+                .disabled(!choices.wrappedValue.asLiveActivity)
+                if model.liveActivityTrouble == .needsNewerSystem {
+                    Label(
+                        "Live Activities of apps need macOS 27.3 or later", systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.secondary)
+                    .paneRowPadding()
+                } else if model.liveActivityTrouble == .turnedOff, choices.wrappedValue.asLiveActivity {
+                    Label(
+                        "macOS has Live Activities turned off for Git Reflector",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.orange)
+                    .paneRowPadding()
+                }
+            } footer: {
+                PaneNote("By the menu bar, with the same two buttons. What it was about stays in the app.")
+            }
+        }
+        .onAppear {
+            model.checkNotificationPermission()
+            model.checkLiveActivities()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.checkNotificationPermission()
+            model.checkLiveActivities()
+        }
+    }
+}
+
+/// Says so when the app won't start at login though it is to. It shows nothing while all is well.
+struct LoginItemTrouble: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.loginItem == .needsApproval {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("macOS waits for you to allow it", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Button("Open Login Items Settings…") { model.openLoginItemSettings() }
+            }
+            .accessibilityElement(children: .contain)
+        } else if let failure = model.loginItemFailure {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("Starting at login couldn't be switched", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(failure)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+}
+
+struct ConnectionSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var socketPath = ""
+
+    var body: some View {
+        SettingsPage {
+            PaneSection {
+                PaneRow("Control socket") {
+                    TextField("Control socket", text: $socketPath)
+                        .labelsHidden()
+                        .accessibilityLabel("Control socket")
+                        .textFieldStyle(.plain)
+                        .font(.body.monospaced())
+                        .multilineTextAlignment(.trailing)
+                        .onSubmit(apply)
+                }
+                HStack {
+                    Button("Use Default") {
+                        socketPath = ControlClient.defaultSocketPath
+                        apply()
+                    }
+                    Spacer()
+                    Button("Connect", action: apply)
+                        .disabled(socketPath == model.socketPath || socketPath.isEmpty)
+                }
+                .paneRowPadding()
+            } footer: {
+                PaneNote(
+                    "The `control_socket` of the reflector's configuration. With `control_socket = true` it is at the default path."
+                )
+            }
+        }
+        .onAppear { socketPath = model.socketPath }
+    }
+
+    private func apply() {
+        guard !socketPath.isEmpty else { return }
+        model.socketPath = socketPath
+    }
+}
+
+/// Whether the app answers prompts, and what tells the user of one besides its window and
+/// its item in the menu bar.
+struct PromptSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SettingsPage {
+            PaneSection {
+                PaneToggle("Answer prompts", isOn: $model.answersPrompts)
+            } footer: {
+                PaneNote("Without a client that answers, a request that needs confirming is refused at once.")
+            }
+
+            PaneSection {
+                PaneToggle("Notify of prompts", isOn: $model.notifiesOfPrompts)
+                    .disabled(!model.answersPrompts)
+                PanePicker("A notification offers", selection: $model.notificationActions) {
+                    Text("Allow and Deny, in a menu").tag(PromptActions.allowAndDeny)
+                    Text("Allow, as a button").tag(PromptActions.allowOnly)
+                }
+                .disabled(!model.answersPrompts || !model.notifiesOfPrompts)
+                NotificationTrouble().paneRowPadding()
+            } footer: {
+                PaneNote(
+                    "macOS shows two actions as a menu named Options, and no notification while the screen is shared or in a Focus."
+                )
+            }
+
+            PaneSection {
+                PaneToggle("Show prompts in a panel", isOn: $model.showsPromptPanel)
+                    .disabled(!model.answersPrompts)
+                PanePicker("The panel shows", selection: $model.promptPanelPlace) {
+                    Text("At the top right").tag(PromptPanelPlace.topRight)
+                    Text("At the top, in the middle").tag(PromptPanelPlace.topCenter)
+                    Text("At the bottom right").tag(PromptPanelPlace.bottomRight)
+                }
+                .disabled(!model.answersPrompts || !model.showsPromptPanel)
+            } footer: {
+                PaneNote(
+                    "The app's own, with a button for each answer, over other windows until the prompt is answered.")
+            }
+
+            PaneSection {
+                PaneToggle("Show prompts as Live Activities", isOn: $model.showsLiveActivity)
+                    .disabled(!model.answersPrompts || model.liveActivityTrouble == .needsNewerSystem)
+                LiveActivityTrouble.Note().paneRowPadding()
+            } footer: {
+                PaneNote(
+                    "By the menu bar, with a button for each answer, the way macOS shows what an app is in the middle of."
+                )
+            }
+        }
+        .onAppear {
+            model.checkNotificationPermission()
+            model.checkLiveActivities()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.checkNotificationPermission()
+            model.checkLiveActivities()
+        }
+    }
+}
+
+extension LiveActivityTrouble {
+    /// Says so when prompts won't show as Live Activities. It shows nothing while all is well.
+    struct Note: View {
+        @Environment(AppModel.self) private var model
+
+        var body: some View {
+            if model.liveActivityTrouble == .needsNewerSystem {
+                Label("Live Activities of apps need macOS 27.3 or later", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.secondary)
+            } else if model.liveActivityTrouble == .turnedOff, model.showsLiveActivity {
+                Label(
+                    "macOS has Live Activities turned off for Git Reflector",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .foregroundStyle(.orange)
+            } else if let failure = model.liveActivityFailure, model.showsLiveActivity {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(
+                        "The last prompt's Live Activity couldn't be started",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .foregroundStyle(.orange)
+                    Text(failure)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+}
+
+/// What "Open in Editor" opens a file with.
+struct EditorSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SettingsPage {
+            PaneSection {
+                PanePicker("Open files with", selection: $model.editorKind) {
+                    Text("The app macOS picks").tag(EditorKind.system)
+                    Text("An app I choose").tag(EditorKind.app)
+                    Text("A command").tag(EditorKind.command)
+                }
+                switch model.editorKind {
+                case .system:
+                    EmptyView()
+                case .app:
+                    PaneRow("App") {
+                        Text(
+                            model.editorApp.isEmpty
+                                ? "None chosen" : FileManager.default.displayName(atPath: model.editorApp)
+                        )
+                        .foregroundStyle(model.editorApp.isEmpty ? .secondary : .primary)
+                        .help(model.editorApp)
+                        Button("Choose…", action: chooseEditor)
+                    }
+                case .command:
+                    PaneRow("Command") {
+                        TextField("Command", text: $model.editorCommand, prompt: Text("code {file}"))
+                            .labelsHidden()
+                            .accessibilityLabel("Command")
+                            .textFieldStyle(.plain)
+                            .font(.body.monospaced())
+                            .multilineTextAlignment(.trailing)
+                    }
+                }
+            } footer: {
+                switch model.editorKind {
+                case .system:
+                    PaneNote("\"Open in Editor\" opens the configuration file as a double click in Finder would.")
+                case .app:
+                    PaneNote(
+                        "\"Open in Editor\" opens the configuration file in this app. Until one is chosen, macOS picks."
+                    )
+                case .command:
+                    PaneNote(
+                        "Runs in your login shell. `{file}` stands for the file's path, quoted as one word; without it the path goes at the end."
+                    )
+                }
+            }
+        }
+    }
+
+    private func chooseEditor() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = URL(fileURLWithPath: model.editorApp.isEmpty ? "/Applications" : model.editorApp)
+            .deletingLastPathComponent()
+        panel.prompt = "Choose"
+        panel.message = String(localized: "The app to open the reflector's configuration file in")
+        if panel.runModal() == .OK, let app = panel.url {
+            model.editorApp = app.path
+        }
+    }
+}
+
+/// Which git-reflector the Service pane runs, and which configuration it installs the service
+/// with, where those aren't the ones that are found.
+struct ServiceSettings: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        SettingsPage {
+            PaneSection {
+                PaneRow("git-reflector") {
+                    TextField("git-reflector", text: $model.serviceProgramChoice, prompt: Text("The one that is found"))
+                        .labelsHidden()
+                        .accessibilityLabel("git-reflector")
+                        .textFieldStyle(.plain)
+                        .font(.body.monospaced())
+                        .multilineTextAlignment(.trailing)
+                    Button("Choose…") {
+                        choose(
+                            String(localized: "The git-reflector to manage the service with"), folders: false,
+                            from: model.serviceProgramChoice
+                        ) { model.serviceProgramChoice = $0 }
+                    }
+                    .accessibilityIdentifier("choose-program")
+                }
+                PaneRow("Configuration") {
+                    TextField(
+                        "Configuration", text: $model.serviceConfigChoice, prompt: Text("The one git-reflector finds")
+                    )
+                    .labelsHidden()
+                    .accessibilityLabel("Configuration")
+                    .textFieldStyle(.plain)
+                    .font(.body.monospaced())
+                    .multilineTextAlignment(.trailing)
+                    Button("Choose…") {
+                        choose(
+                            String(localized: "The reflector's configuration file, or the folder it is in"),
+                            folders: true, from: model.serviceConfigChoice
+                        ) { model.serviceConfigChoice = $0 }
+                    }
+                    .accessibilityIdentifier("choose-config")
+                }
+            } footer: {
+                PaneNote(
+                    "Left empty, the Service pane runs the git-reflector the service has, or the one on the `PATH` of your login shell, and the service runs with the configuration git-reflector finds by itself. A configuration is a file, or the folder one is in."
+                )
+            }
+        }
+    }
+
+    private func choose(_ message: String, folders: Bool, from current: String, then take: (String) -> Void) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = folders
+        panel.allowsMultipleSelection = false
+        // A configuration is often in a folder whose name starts with a dot.
+        panel.showsHiddenFiles = true
+        if !current.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: (current as NSString).expandingTildeInPath)
+                .deletingLastPathComponent()
+        }
+        panel.prompt = "Choose"
+        panel.message = message
+        if panel.runModal() == .OK, let chosen = panel.url { take(chosen.path) }
+    }
+}
+
+/// Says so when prompts won't reach the user as notifications, and where to change that.
+/// It shows nothing while all is well.
+struct NotificationTrouble: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        if model.promptsGoUnnoticed {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("macOS has notifications turned off for Git Reflector", systemImage: "bell.slash.fill")
+                    .foregroundStyle(.orange)
+                Text("Prompts show in the app and in the menu bar only. A prompt nobody answers in time is refused.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Open Notification Settings…") { model.openNotificationSettings() }
+            }
+            .accessibilityElement(children: .contain)
+        } else if let failure = model.notificationFailure, model.notifiesOfPrompts {
+            VStack(alignment: .leading, spacing: 6) {
+                Label("The last prompt's notification couldn't be shown", systemImage: "bell.badge.slash.fill")
+                    .foregroundStyle(.orange)
+                Text(failure)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+}
+
+/// Keeps the window it is in on the screen as the window grows. A tab taller than the one
+/// before it grows the window downwards, which on a small screen is under the Dock: the window
+/// moves up by as much as it takes, and no further than the top.
+struct KeptOnScreen: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Watcher() }
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    /// Where a window of a frame goes to be on a screen whose visible part is given.
+    nonisolated static func place(_ frame: CGRect, within visible: CGRect) -> CGRect {
+        var frame = frame
+        if frame.minY < visible.minY { frame.origin.y = visible.minY }
+        if frame.maxY > visible.maxY { frame.origin.y = visible.maxY - frame.height }
+        return frame
+    }
+
+    private final class Watcher: NSView {
+        private var observer: (any NSObjectProtocol)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let window else { return }
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification, object: window, queue: .main
+            ) { [weak window] _ in
+                MainActor.assumeIsolated {
+                    guard let window, let visible = window.screen?.visibleFrame else { return }
+                    let placed = KeptOnScreen.place(window.frame, within: visible)
+                    if placed != window.frame { window.setFrame(placed, display: true) }
+                }
+            }
+        }
+    }
+}

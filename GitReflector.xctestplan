@@ -1,0 +1,38 @@
+{
+  "configurations" : [
+    {
+      "id" : "6E000000-0000-0000-0000-000000000001",
+      "name" : "Default",
+      "options" : {}
+    }
+  ],
+  "defaultOptions" : {
+    "language" : "en",
+    "preferredScreenCaptureFormat" : "screenshots",
+    "region" : "US"
+  },
+  "testTargets" : [
+    {
+      "target" : {
+        "containerPath" : "container:ReflectorKit",
+        "identifier" : "ReflectorKitTests",
+        "name" : "ReflectorKitTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:GitReflector.xcodeproj",
+        "identifier" : "CE60AED630DC88E0008437CB",
+        "name" : "GitReflectorTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:GitReflector.xcodeproj",
+        "identifier" : "CE62B81E30DC88E10090B384",
+        "name" : "GitReflectorUITests"
+      }
+    }
+  ],
+  "version" : 1
+}

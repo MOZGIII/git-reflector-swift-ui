@@ -1,0 +1,1085 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+
+    },
+    ".git counts" : {
+
+    },
+    "· %@" : {
+
+    },
+    "· started %@ ago" : {
+
+    },
+    "\"Open in Editor\" opens the configuration file as a double click in Finder would." : {
+
+    },
+    "\"Open in Editor\" opens the configuration file in this app. Until one is chosen, macOS picks." : {
+
+    },
+    "%@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "%@ · %@ · from %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ · from %3$@"
+          }
+        }
+      }
+    },
+    "%@ couldn't be read: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ couldn't be read: %2$@"
+          }
+        }
+      }
+    },
+    "%@ couldn't be written: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ couldn't be written: %2$@"
+          }
+        }
+      }
+    },
+    "%@ for %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ for %2$@"
+          }
+        }
+      }
+    },
+    "%@ has the control socket on already." : {
+
+    },
+    "%@ isn't TOML, and the app changes only that. Set control_socket in it by hand." : {
+
+    },
+    "%@ only" : {
+
+    },
+    "%@ wants to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ wants to %2$@"
+          }
+        }
+      }
+    },
+    "%@, from %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, from %2$@"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@: %2$@"
+          }
+        }
+      }
+    },
+    "%lld" : {
+
+    },
+    "%lld access refusals" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld access refusal"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld access refusals"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld rules" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rule"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rules"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld unknown keys offered" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unknown key offered"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unknown keys offered"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld. %2$@"
+          }
+        }
+      }
+    },
+    "1 minute" : {
+
+    },
+    "5 minutes" : {
+
+    },
+    "10 seconds" : {
+
+    },
+    "30 seconds" : {
+
+    },
+    "A command" : {
+
+    },
+    "A notification offers" : {
+
+    },
+    "A request that a rule with `confirm = true` allows waits here for an answer." : {
+
+    },
+    "A rewrite leads from the path a client asks for to an upstream repository." : {
+
+    },
+    "A rule names this identity for the repository and doesn't allow what was asked. This shows that rule, where the reflector's configuration is; `git-reflector repositories replace` then changes it." : {
+
+    },
+    "Accepted" : {
+
+    },
+    "Access Refusals" : {
+
+    },
+    "Access Rules" : {
+
+    },
+    "Activity" : {
+
+    },
+    "Add a rule that allows this" : {
+
+    },
+    "Add this key to an identity" : {
+
+    },
+    "Add to Identity…" : {
+
+    },
+    "agent key %@" : {
+
+    },
+    "All Metrics" : {
+
+    },
+    "Allow" : {
+
+    },
+    "Allow and Deny, in a menu" : {
+
+    },
+    "Allow, as a button" : {
+
+    },
+    "Allow…" : {
+
+    },
+    "Allowed" : {
+
+    },
+    "An app I choose" : {
+
+    },
+    "An identity is a name with the public keys of whoever logs in as it." : {
+
+    },
+    "An unknown key was offered" : {
+
+    },
+    "and %lld more" : {
+
+    },
+    "and %lld more of these, in the app" : {
+
+    },
+    "and %lld more, in the app" : {
+
+    },
+    "Answer prompts" : {
+
+    },
+    "any key in the SSH agent" : {
+
+    },
+    "anything" : {
+
+    },
+    "App" : {
+
+    },
+    "Applied" : {
+
+    },
+    "As %@, from %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "As %1$@, from %2$@"
+          }
+        }
+      }
+    },
+    "asks first" : {
+
+    },
+    "At the bottom right" : {
+
+    },
+    "At the top right" : {
+
+    },
+    "At the top, in the middle" : {
+
+    },
+    "By the menu bar, with a button for each answer, the way macOS shows what an app is in the middle of." : {
+
+    },
+    "By the menu bar, with the same two buttons. What it was about stays in the app." : {
+
+    },
+    "case-sensitive" : {
+
+    },
+    "Change its rule" : {
+
+    },
+    "Choose…" : {
+
+    },
+    "code {file}" : {
+
+    },
+    "Command" : {
+
+    },
+    "Configuration" : {
+
+    },
+    "Configuration loaded" : {
+
+    },
+    "Configuration reloads" : {
+
+    },
+    "Connect" : {
+
+    },
+    "Connected" : {
+
+    },
+    "Connecting…" : {
+
+    },
+    "Connection" : {
+
+    },
+    "Connections" : {
+
+    },
+    "Control socket" : {
+
+    },
+    "Control Socket" : {
+
+    },
+    "control_socket = true is now in %@." : {
+
+    },
+    "Copied" : {
+
+    },
+    "Copy" : {
+
+    },
+    "Copy Command" : {
+
+    },
+    "Copy Fingerprint" : {
+
+    },
+    "Copy Public Key" : {
+
+    },
+    "Copy Repository" : {
+
+    },
+    "Copy the public key" : {
+
+    },
+    "Counted since the reflector started." : {
+
+    },
+    "create" : {
+
+    },
+    "Credentials" : {
+
+    },
+    "Cut this transfer off" : {
+
+    },
+    "delete" : {
+
+    },
+    "Denied" : {
+
+    },
+    "Denied: %@" : {
+
+    },
+    "Deny" : {
+
+    },
+    "Dismiss" : {
+
+    },
+    "Done" : {
+
+    },
+    "Editor" : {
+
+    },
+    "Ended since the app started" : {
+
+    },
+    "Existing" : {
+
+    },
+    "Exited with status %u" : {
+
+    },
+    "Failed" : {
+
+    },
+    "Failed: %@" : {
+
+    },
+    "Failures" : {
+
+    },
+    "fetch" : {
+
+    },
+    "Fetch and push refused" : {
+
+    },
+    "Fetch refused" : {
+
+    },
+    "Fetches and pushes show up here while the reflector relays them." : {
+
+    },
+    "Finished" : {
+
+    },
+    "Forget" : {
+
+    },
+    "From %@" : {
+
+    },
+    "From %@ · refused in" : {
+
+    },
+    "General" : {
+
+    },
+    "Git Reflector" : {
+
+    },
+    "git-reflector" : {
+
+    },
+    "git-reflector didn't take the configuration with the change, so it was put back:\n%@" : {
+
+    },
+    "git-reflector wasn't found" : {
+
+    },
+    "git-reflector wasn't found on this Mac." : {
+
+    },
+    "Host %@" : {
+
+    },
+    "Host key" : {
+
+    },
+    "How paths are treated" : {
+
+    },
+    "Identities" : {
+
+    },
+    "Identity" : {
+
+    },
+    "Identity over its limit" : {
+
+    },
+    "In progress" : {
+
+    },
+    "Install" : {
+
+    },
+    "Install Again" : {
+
+    },
+    "Install git-reflector first, with `brew install MOZGIII/tap/git-reflector`, then come back here." : {
+
+    },
+    "Installed, not running" : {
+
+    },
+    "Installing the service" : {
+
+    },
+    "It goes away after" : {
+
+    },
+    "its rule allows fetching only" : {
+
+    },
+    "its rule allows pushing only" : {
+
+    },
+    "its rule doesn't allow this" : {
+
+    },
+    "Keep the sockets open while the reflector restarts" : {
+
+    },
+    "key file %@" : {
+
+    },
+    "key file %@ (passphrase in $%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "key file %1$@ (passphrase in $%2$@)"
+          }
+        }
+      }
+    },
+    "Keys that clients offer and that belong to no identity are kept here, the last 32 of them." : {
+
+    },
+    "launchd listens on the reflector's sockets and hands them to it: a client that comes while it restarts waits, and isn't refused. Applied when the service is installed." : {
+
+    },
+    "Left empty, the Service pane runs the git-reflector the service has, or the one on the `PATH` of your login shell, and the service runs with the configuration git-reflector finds by itself. A configuration is a file, or the folder one is in." : {
+
+    },
+    "Let it push too" : {
+
+    },
+    "Line %lld of %@ sets control_socket to something the app doesn't know." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Line %1$lld of %2$@ sets control_socket to something the app doesn't know."
+          }
+        }
+      }
+    },
+    "Live" : {
+
+    },
+    "Live Activities of apps need macOS 27.3 or later" : {
+
+    },
+    "Log" : {
+
+    },
+    "Login" : {
+
+    },
+    "Logins" : {
+
+    },
+    "Logs in upstream with %@" : {
+
+    },
+    "Looking…" : {
+
+    },
+    "macOS has Live Activities turned off for Git Reflector" : {
+
+    },
+    "macOS has notifications turned off for Git Reflector" : {
+
+    },
+    "macOS has notifications turned off for Git Reflector, so prompts show here only." : {
+
+    },
+    "macOS shows two actions as a menu named Options, and no notification while the screen is shared or in a Focus." : {
+
+    },
+    "macOS waits for you to allow it" : {
+
+    },
+    "Mean time to connect and log in" : {
+
+    },
+    "Metric or label" : {
+
+    },
+    "Metrics" : {
+
+    },
+    "Missed a change; asking for the state again." : {
+
+    },
+    "move" : {
+
+    },
+    "No access refusals" : {
+
+    },
+    "No access rules" : {
+
+    },
+    "no fetch" : {
+
+    },
+    "No identities" : {
+
+    },
+    "No metrics" : {
+
+    },
+    "No pinned keys: checked against known_hosts" : {
+
+    },
+    "no push" : {
+
+    },
+    "No reflector" : {
+
+    },
+    "No reflector answers at %@" : {
+
+    },
+    "No rewrites" : {
+
+    },
+    "no rule for this repository" : {
+
+    },
+    "No unknown keys" : {
+
+    },
+    "No upstreams" : {
+
+    },
+    "None found" : {
+
+    },
+    "Not connected" : {
+
+    },
+    "Not installed" : {
+
+    },
+    "Not reached" : {
+
+    },
+    "Not started" : {
+
+    },
+    "nothing" : {
+
+    },
+    "Nothing counted" : {
+
+    },
+    "Nothing in progress" : {
+
+    },
+    "Nothing is allowed unless a rule allows it." : {
+
+    },
+    "Nothing to confirm" : {
+
+    },
+    "Notify of access refusals" : {
+
+    },
+    "Notify of prompts" : {
+
+    },
+    "Notify of unknown keys" : {
+
+    },
+    "Offered %llu times, last as %@ from %@, %@ ago" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offered %#@times@, last as %2$@ from %3$@, %4$@ ago"
+          },
+          "substitutions" : {
+            "times" : {
+              "argNum" : 1,
+              "formatSpecifier" : "llu",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg time"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg times"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "OK" : {
+
+    },
+    "On in the configuration, from the next start" : {
+
+    },
+    "On, at %@" : {
+
+    },
+    "Once for each, not every time it comes again. Click the notification to see it in the app." : {
+
+    },
+    "Only when dismissed" : {
+
+    },
+    "Open" : {
+
+    },
+    "Open connections" : {
+
+    },
+    "Open files with" : {
+
+    },
+    "Open Git Reflector" : {
+
+    },
+    "Open in Editor" : {
+
+    },
+    "Open Login Items Settings…" : {
+
+    },
+    "Open Notification Settings…" : {
+
+    },
+    "Overview" : {
+
+    },
+    "Program" : {
+
+    },
+    "Prompts" : {
+
+    },
+    "Prompts show in the app and in the menu bar only. A prompt nobody answers in time is refused." : {
+
+    },
+    "push" : {
+
+    },
+    "Push refused" : {
+
+    },
+    "Quit" : {
+
+    },
+    "Reflector" : {
+
+    },
+    "Refused" : {
+
+    },
+    "Refused %llu times, last from %@, %@ ago" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refused %#@times@, last from %2$@, %3$@ ago"
+          },
+          "substitutions" : {
+            "times" : {
+              "argNum" : 1,
+              "formatSpecifier" : "llu",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg time"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg times"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Refused, over the limit" : {
+
+    },
+    "Relayed" : {
+
+    },
+    "Remove the service?" : {
+
+    },
+    "Removing the service" : {
+
+    },
+    "Request time" : {
+
+    },
+    "Requests" : {
+
+    },
+    "Requests by identity" : {
+
+    },
+    "Requests that are rejected because no access rule allows them show up here." : {
+
+    },
+    "Requests that were rejected because no access rule allows them. To let one through, add or change a rule." : {
+
+    },
+    "Requests waiting for you to allow or deny them, because their rule asks for confirmation." : {
+
+    },
+    "Restart" : {
+
+    },
+    "Restarting the reflector" : {
+
+    },
+    "Rewrites" : {
+
+    },
+    "Run this where the reflector's configuration is. The reflector picks the change up without a restart." : {
+
+    },
+    "Run this where the reflector's configuration is. The rule goes after the others, and the reflector picks the change up without a restart." : {
+
+    },
+    "Running" : {
+
+    },
+    "Running, as process %@" : {
+
+    },
+    "Runs in your login shell. `{file}` stands for the file's path, quoted as one word; without it the path goes at the end." : {
+
+    },
+    "Sent on to the upstream, and to the client" : {
+
+    },
+    "Series" : {
+
+    },
+    "Service" : {
+
+    },
+    "Service…" : {
+
+    },
+    "Settings…" : {
+
+    },
+    "Show" : {
+
+    },
+    "Show as a Live Activity" : {
+
+    },
+    "Show in Finder" : {
+
+    },
+    "Show in the panel" : {
+
+    },
+    "Show prompts as Live Activities" : {
+
+    },
+    "Show prompts in a panel" : {
+
+    },
+    "Start at login" : {
+
+    },
+    "Started at login, the app is in the menu bar and opens no window." : {
+
+    },
+    "Starting at login couldn't be switched" : {
+
+    },
+    "Status" : {
+
+    },
+    "Terminate" : {
+
+    },
+    "Terminated" : {
+
+    },
+    "That Didn't Work" : {
+
+    },
+    "The `control_socket` of the reflector's configuration. With `control_socket = true` it is at the default path." : {
+
+    },
+    "The app macOS picks" : {
+
+    },
+    "The app talks to a running git-reflector through its control socket. Set `control_socket = true` in the reflector's configuration and restart it, by hand or under Service." : {
+
+    },
+    "The app to open the reflector's configuration file in" : {
+
+    },
+    "The app's own, with a button for each answer, over other windows until the prompt is answered." : {
+
+    },
+    "The command exited with status %d:\n%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The command exited with status %1$d:\n%2$@"
+          }
+        }
+      }
+    },
+    "The command exited with status %d." : {
+
+    },
+    "The file didn't open" : {
+
+    },
+    "The first rewrite whose path matches decides." : {
+
+    },
+    "The first rule that names the identity and the repository decides." : {
+
+    },
+    "The git-reflector to manage the service with" : {
+
+    },
+    "The hosts the reflector connects to, and what it logs in to them with." : {
+
+    },
+    "The last prompt's Live Activity couldn't be started" : {
+
+    },
+    "The last prompt's notification couldn't be shown" : {
+
+    },
+    "The mean time of a request" : {
+
+    },
+    "The one git-reflector finds" : {
+
+    },
+    "The one that is found" : {
+
+    },
+    "The overview, or every metric as the reflector gives it" : {
+
+    },
+    "The panel shows" : {
+
+    },
+    "The reflector closed the connection." : {
+
+    },
+    "The reflector counts when `metrics_listen` is set in its configuration." : {
+
+    },
+    "The reflector didn't do that" : {
+
+    },
+    "The reflector reads this when it starts. Restart it, or install the service, for the app to connect." : {
+
+    },
+    "The reflector stops, with the transfers in progress cut, and no longer starts when you log in. Its configuration stays." : {
+
+    },
+    "The reflector's configuration file, or the folder it is in" : {
+
+    },
+    "This app doesn't answer prompts. Turn that on in Settings." : {
+
+    },
+    "This Mac" : {
+
+    },
+    "Timed out" : {
+
+    },
+    "To clients" : {
+
+    },
+    "To upstreams" : {
+
+    },
+    "Try Again" : {
+
+    },
+    "Turn On in the Configuration" : {
+
+    },
+    "Uninstall" : {
+
+    },
+    "Uninstall…" : {
+
+    },
+    "Unknown key" : {
+
+    },
+    "Unknown Keys" : {
+
+    },
+    "Upstream credential" : {
+
+    },
+    "Upstreams" : {
+
+    },
+    "Use Default" : {
+
+    },
+    "Value" : {
+
+    },
+    "Vanished" : {
+
+    },
+    "Version" : {
+
+    },
+    "Waiting for the reflector at %@." : {
+
+    },
+    "Which editor is in Settings" : {
+
+    },
+    "With a button to show it in the app and one to dismiss it. The panel is where Prompts puts it." : {
+
+    },
+    "Without a client that answers, a request that needs confirming is refused at once." : {
+
+    },
+    "Writes `control_socket = true` into the configuration file, and leaves the rest of the file as it is, comments and all. The reflector takes it at its next start." : {
+
+    },
+    "Writes the service anew, with the configuration and the sockets as they are now, and restarts it." : {
+
+    }
+  },
+  "version" : "1.0"
+}

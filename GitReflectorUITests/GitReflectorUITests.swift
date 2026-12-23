@@ -1,0 +1,1387 @@
+import AppKit
+import ReflectorMock
+import XCTest
+
+/// The app as a user has it, against a mock reflector that each test starts for itself.
+nonisolated final class GitReflectorUITests: XCTestCase {
+    nonisolated(unsafe) private var reflector: MockReflector!
+    nonisolated(unsafe) private var app: XCUIApplication!
+    /// The settings the user has for the app, to give back when a test is over.
+    nonisolated(unsafe) private var settings: [String: Any]?
+    private static let appIdentifier = "com.github.mozgiii.git-reflector-swift-ui"
+    /// Where the app writes which app it would have opened a file in, and opens none.
+    nonisolated(unsafe) private var editorLog: URL!
+
+    @MainActor override func setUp() async throws {
+        continueAfterFailure = false
+        // A socket's path can't be long, and the temporary directory's is.
+        reflector = MockReflector(
+            socketPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).sock", state: MockReflector.scene())
+        try reflector.start()
+        app = XCUIApplication()
+        settings = UserDefaults.standard.persistentDomain(forName: Self.appIdentifier)
+        editorLog = URL(fileURLWithPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).editors")
+        app.launchEnvironment["GIT_REFLECTOR_EDITOR_LOG"] = editorLog.path
+        // Given like this the settings are for this run alone, and the user's own stay. What a
+        // test changes in the app is kept though, so tearDown puts back what was there.
+        app.launchArguments = [
+            "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>", "-notifiesOfPrompts", "<false/>",
+            "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+    }
+
+    @MainActor override func tearDown() async throws {
+        app?.terminate()
+        reflector?.stop()
+        if let editorLog { try? FileManager.default.removeItem(at: editorLog) }
+        if let settings {
+            UserDefaults.standard.setPersistentDomain(settings, forName: Self.appIdentifier)
+        } else {
+            UserDefaults.standard.removePersistentDomain(forName: Self.appIdentifier)
+        }
+    }
+
+    /// What the rules refused, the command that would allow it, and the refusal forgotten.
+    @MainActor func testShowsWhatWasRefusedAndHowToAllowIt() {
+        let kept = NSPasteboard.general.string(forType: .string)
+        defer { restore(kept) }
+        app.launch()
+        open("Access Refusals")
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/secrets"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Fetch refused: no rule for this repository"].exists)
+
+        app.buttons["Allow…"].click()
+        let copy = app.buttons["Copy Command"]
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        // A rule logs in upstream with a list of credentials, and there is no saying which.
+        XCTAssertFalse(copy.isEnabled)
+        let credential = app.textFields["Upstream credential"]
+        credential.click()
+        credential.typeText("me")
+        XCTAssertTrue(copy.isEnabled)
+        copy.click()
+        wait("the command to be copied") {
+            NSPasteboard.general.string(forType: .string)
+                == #"git-reflector repositories insert --json '{"identities":["ci-runner"],"url":"git@github.com:myorg/secrets","upstream_credential":"me"}'"#
+        }
+        app.typeKey(.escape, modifierFlags: [])
+
+        // One the reflector comes to refuse shows with the others, the latest first.
+        reflector.change([
+            "type": "access_refusal_seen", "id": "r2",
+            "access_refusal": MockReflector.accessRefusal(
+                identity: "dev-box", repository: "git@github.com:myorg/backend", reason: "not_allowed", write: true,
+                firstSeen: Int(Date.now.timeIntervalSince1970) - 5, lastSeen: Int(Date.now.timeIntervalSince1970)),
+        ])
+        XCTAssertTrue(app.staticTexts["Push refused: its rule allows fetching only"].waitForExistence(timeout: 5))
+        app.buttons.matching(identifier: "Allow…").firstMatch.click()
+        XCTAssertTrue(app.staticTexts["Change its rule"].waitForExistence(timeout: 5))
+        app.buttons["Copy Command"].click()
+        wait("the command to be copied") {
+            NSPasteboard.general.string(forType: .string)
+                == "git-reflector repositories show --deciding 'dev-box' 'git@github.com:myorg/backend'"
+        }
+        // A click beside it closes it: with no field in it, the keyboard isn't the popover's.
+        app.staticTexts["git@github.com:myorg/secrets"].firstMatch.click()
+        wait("the popover to close") { !self.app.staticTexts["Change its rule"].exists }
+
+        app.menuButtons.firstMatch.click()
+        app.menuItems["Forget"].click()
+        wait("the reflector to be told to forget it") {
+            self.reflector.requests.contains("DELETE /access-refusals/r2")
+        }
+        XCTAssertFalse(app.staticTexts["Push refused: its rule allows fetching only"].exists)
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/secrets"].exists)
+    }
+
+    // MARK: - What it shows
+
+    @MainActor func testShowsWhatTheReflectorIsDoing() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
+        XCTAssertTrue(app.buttons["Terminate"].exists)
+
+        open("Unknown Keys")
+        XCTAssertTrue(
+            app.staticTexts["SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"].waitForExistence(timeout: 5))
+        open("Identities")
+        XCTAssertTrue(app.staticTexts["ci-runner"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open in Editor"].exists)
+        open("Access Rules")
+        XCTAssertTrue(app.staticTexts["asks first"].waitForExistence(timeout: 5))
+        open("Rewrites")
+        XCTAssertTrue(app.staticTexts["/github/*"].waitForExistence(timeout: 5))
+        open("Upstreams")
+        XCTAssertTrue(app.staticTexts["Host github.com"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testShowsChangesAsTheyHappen() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["git@gitlab.com:group/subgroup/project"].exists)
+
+        reflector.startTransfer(identity: "ci-runner", repository: "git@gitlab.com:group/subgroup/project")
+        XCTAssertTrue(app.staticTexts["git@gitlab.com:group/subgroup/project"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: - What it does
+
+    @MainActor func testAllowsAPrompt() {
+        app.launch()
+        open("Prompts")
+        XCTAssertTrue(app.staticTexts["ci-runner wants to fetch"].waitForExistence(timeout: 10))
+        // The reflector gives up on a prompt that no client says it has.
+        wait("the app to say it has the prompt") { self.reflector.requests == ["POST /prompts/p1/seen"] }
+
+        app.buttons["Allow"].click()
+        XCTAssertTrue(app.staticTexts["Nothing to confirm"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reflector.requests.last, #"POST /prompts/p1 {"answer":"allow"}"#)
+
+        open("Activity")
+        XCTAssertTrue(app.staticTexts["git@github.com:someone/their-lib"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testDeniesAPrompt() {
+        app.launch()
+        open("Prompts")
+        XCTAssertTrue(app.buttons["Deny"].waitForExistence(timeout: 10))
+        app.buttons["Deny"].click()
+        XCTAssertTrue(app.staticTexts["Nothing to confirm"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reflector.requests.last, #"POST /prompts/p1 {"answer":"deny"}"#)
+    }
+
+    @MainActor func testTerminatesATransfer() {
+        app.launch()
+        XCTAssertTrue(app.buttons["Terminate"].waitForExistence(timeout: 10))
+        app.buttons["Terminate"].click()
+
+        wait("the transfer to be cut off") { self.reflector.requests.contains("DELETE /transfers/t1") }
+        XCTAssertTrue(app.staticTexts["Ended since the app started"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Terminate"].exists)
+    }
+
+    @MainActor func testForgetsAnUnknownKey() {
+        app.launch()
+        open("Unknown Keys")
+        XCTAssertTrue(app.buttons["Add to Identity…"].waitForExistence(timeout: 10))
+        // One that is offered while the pane is open gets a whole row of its own.
+        var another = MockReflector.scene()["unknown_keys"] as? [String: [String: Any]] ?? [:]
+        another["k1"]?["fingerprint"] = "SHA256:another"
+        another["k1"]?["last_seen"] = Int(Date.now.timeIntervalSince1970)
+        reflector.change(["type": "unknown_key_seen", "id": "k2", "unknown_key": another["k1"] ?? [:]])
+        XCTAssertTrue(app.staticTexts["SHA256:another"].waitForExistence(timeout: 5))
+        let adding = app.buttons.matching(identifier: "Add to Identity…")
+        wait("both keys to have their buttons") { adding.count == 2 }
+        XCTAssertTrue(adding.element(boundBy: 0).isHittable && adding.element(boundBy: 1).isHittable)
+        app.menuButtons.firstMatch.click()
+        app.menuItems["Forget"].click()
+        wait("the reflector to be told to forget it") { self.reflector.requests.contains("DELETE /unknown-keys/k2") }
+        app.menuButtons.firstMatch.click()
+        app.menuItems["Forget"].click()
+
+        XCTAssertTrue(app.staticTexts["No unknown keys"].waitForExistence(timeout: 5))
+        XCTAssertTrue(reflector.requests.contains("DELETE /unknown-keys/k1"))
+    }
+
+    // MARK: - The menu bar
+
+    @MainActor func testAnswersAPromptFromTheMenuBar() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        // The window is on Activity, which has no prompts: what is found of one is the menu's.
+        XCTAssertFalse(app.staticTexts["ci-runner wants to fetch"].exists)
+
+        openMenu()
+        XCTAssertTrue(app.staticTexts["ci-runner wants to fetch"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["git@github.com:someone/their-lib"].exists)
+        XCTAssertTrue(app.staticTexts["1 unknown key offered"].exists)
+        XCTAssertTrue(app.buttons["Allow"].exists)
+
+        app.buttons["Deny"].click()
+        wait("the answer to reach the reflector") {
+            self.reflector.requests.last == #"POST /prompts/p1 {"answer":"deny"}"#
+        }
+        wait("the prompt to leave the menu") { !self.app.staticTexts["ci-runner wants to fetch"].exists }
+    }
+
+    @MainActor func testOpensTheWindowFromTheMenuBar() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        app.typeKey("w", modifierFlags: .command)
+        wait("the window to close") { !self.app.outlines.staticTexts["Activity"].exists }
+
+        // The app stays in the menu bar, and connected, with its window closed.
+        openMenu()
+        XCTAssertTrue(app.buttons["Open Git Reflector"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
+        app.buttons["Open Git Reflector"].click()
+        XCTAssertTrue(app.outlines.staticTexts["Activity"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testIsInTheDockOnlyWhileAWindowIsOpen() throws {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        let running = try XCTUnwrap(
+            NSRunningApplication.runningApplications(withBundleIdentifier: Self.appIdentifier).first)
+        wait("the app to be in the Dock") { running.activationPolicy == .regular }
+
+        // Settings is a window as well: with it open the app stays, whatever else closes.
+        openSettings("General")
+        // A click in the main window brings it before Settings, to be the one that closes.
+        app.outlines.staticTexts["Activity"].click()
+        app.typeKey("w", modifierFlags: .command)
+        wait("the window to close") { !self.app.outlines.staticTexts["Activity"].exists }
+        XCTAssertEqual(running.activationPolicy, .regular)
+        app.typeKey("w", modifierFlags: .command)
+        wait("the app to leave the Dock") { running.activationPolicy == .accessory }
+
+        // What the menu bar item opens is no window to be in the Dock for.
+        openMenu()
+        XCTAssertTrue(app.buttons["Open Git Reflector"].waitForExistence(timeout: 5))
+        XCTAssertEqual(running.activationPolicy, .accessory)
+        app.buttons["Open Git Reflector"].click()
+        XCTAssertTrue(app.outlines.staticTexts["Activity"].waitForExistence(timeout: 5))
+        wait("the app to be back in the Dock") { running.activationPolicy == .regular }
+        // In front, with its menus, as an app opened from the Dock is.
+        wait("the app to be in front") { running.isActive }
+        XCTAssertTrue(app.menuBars.menuBarItems["Window"].exists)
+    }
+
+    @MainActor func testSaysInTheMenuBarWhetherTheReflectorIsThere() {
+        reflector.beginStarting()
+        app.launch()
+        // With the window closed, what is found is the menu's.
+        XCTAssertTrue(app.outlines.staticTexts["Activity"].waitForExistence(timeout: 10))
+        app.typeKey("w", modifierFlags: .command)
+        wait("the window to close") { !self.app.outlines.staticTexts["Activity"].exists }
+
+        openMenu()
+        XCTAssertTrue(app.staticTexts["Connecting…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Nothing in progress"].exists)
+
+        reflector.finishStarting()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
+
+        reflector.stop()
+        XCTAssertTrue(app.staticTexts["Not connected"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["git@github.com:myorg/backend"].exists)
+    }
+
+    @MainActor func testShowsOnlySoMuchInTheMenuBarAndQuitsFromThere() {
+        // Eight transfers with the one of the scene, and the menu has room for six.
+        for number in 1...7 {
+            reflector.startTransfer(identity: "ci-runner", repository: "git@example.com:many/number-\(number)")
+        }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        app.typeKey("w", modifierFlags: .command)
+        wait("the window to close") { !self.app.outlines.staticTexts["Activity"].exists }
+
+        openMenu()
+        XCTAssertTrue(app.staticTexts["and 2 more"].waitForExistence(timeout: 5))
+        let listed = app.staticTexts.matching(
+            NSPredicate(format: "value BEGINSWITH %@", "git@example.com:many/number-"))
+        XCTAssertLessThanOrEqual(listed.count, 6)
+
+        // Allow there answers the prompt as Allow in the window does.
+        app.buttons["Allow"].click()
+        wait("the answer to reach the reflector") {
+            self.reflector.requests.last == #"POST /prompts/p1 {"answer":"allow"}"#
+        }
+        XCTAssertTrue(app.staticTexts["and 3 more"].waitForExistence(timeout: 5))
+
+        app.buttons["Quit"].click()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+    }
+
+    // MARK: - A key for an identity
+
+    @MainActor func testWritesTheCommandThatAddsAKeyToAnIdentity() {
+        let kept = NSPasteboard.general.string(forType: .string)
+        defer { restore(kept) }
+        app.launch()
+        open("Unknown Keys")
+        XCTAssertTrue(app.buttons["Add to Identity…"].waitForExistence(timeout: 10))
+        app.buttons["Add to Identity…"].click()
+
+        XCTAssertTrue(app.staticTexts["Add this key to an identity"].waitForExistence(timeout: 5))
+        // With no identity named there is nothing worth copying yet.
+        XCTAssertFalse(app.buttons["Copy Command"].isEnabled)
+
+        app.menuButtons["Existing"].click()
+        app.menuItems["ci-runner"].click()
+        XCTAssertTrue(app.buttons["Copy Command"].isEnabled)
+        app.buttons["Copy Command"].click()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5))
+        XCTAssertEqual(
+            NSPasteboard.general.string(forType: .string),
+            "printf '%s\\n' 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStrangerStrangerStrangerStrangerStranger someone@laptop'"
+                + " | git-reflector identities add 'ci-runner' -")
+    }
+
+    @MainActor func testCopiesWhatIsKnownOfAnUnknownKey() {
+        let kept = NSPasteboard.general.string(forType: .string)
+        defer { restore(kept) }
+        app.launch()
+        open("Unknown Keys")
+        XCTAssertTrue(app.buttons["Add to Identity…"].waitForExistence(timeout: 10))
+
+        app.menuButtons.firstMatch.click()
+        app.menuItems["Copy Fingerprint"].click()
+        wait("the fingerprint to be copied") {
+            NSPasteboard.general.string(forType: .string) == "SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
+        }
+
+        app.menuButtons.firstMatch.click()
+        app.menuItems["Copy Public Key"].click()
+        wait("the key to be copied") {
+            NSPasteboard.general.string(forType: .string)
+                == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIStrangerStrangerStrangerStrangerStranger someone@laptop"
+        }
+    }
+
+    @MainActor func testCopiesAKeyOfAnIdentity() {
+        let kept = NSPasteboard.general.string(forType: .string)
+        defer { restore(kept) }
+        app.launch()
+        open("Identities")
+        let copy = app.buttons.matching(identifier: "Copy the public key")
+        XCTAssertTrue(copy.firstMatch.waitForExistence(timeout: 10))
+        // A button for each key: two of ci-runner, which comes first, and one of dev-box.
+        XCTAssertEqual(copy.count, 3)
+
+        copy.element(boundBy: 1).click()
+        wait("the key to be copied") {
+            NSPasteboard.general.string(forType: .string)
+                == "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiDiDiDiDiDiDiDiDiDiDiDiDiDiDiDiDiDiDiDiDi ci-2"
+        }
+    }
+
+    // MARK: - When the reflector says no
+
+    @MainActor func testSaysWhatTheReflectorSaidWhenItRefuses() {
+        app.launch()
+        XCTAssertTrue(app.buttons["Terminate"].waitForExistence(timeout: 10))
+        reflector.refuse(with: (500, "internal", "the reflector is out of sorts"))
+        app.buttons["Terminate"].click()
+
+        XCTAssertTrue(app.staticTexts["The reflector didn't do that"].waitForExistence(timeout: 10))
+        let said = NSPredicate(format: "value CONTAINS %@", "the reflector is out of sorts")
+        XCTAssertTrue(app.staticTexts.matching(said).firstMatch.exists)
+        XCTAssertEqual(reflector.requests.last, "DELETE /transfers/t1")
+
+        // The transfer is still there once the alert is put away, and can be tried again.
+        app.typeKey(.return, modifierFlags: [])
+        wait("the alert to go") { !self.app.staticTexts["The reflector didn't do that"].exists }
+        reflector.refuse(with: nil)
+        app.buttons["Terminate"].click()
+        XCTAssertTrue(app.staticTexts["Ended since the app started"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: - The configuration file
+
+    /// The app picks no editor of its own: until the user says otherwise, the file goes to
+    /// macOS to open as it would from Finder.
+    @MainActor func testLeavesOpeningTheConfigurationFileToMacOS() {
+        app.launch()
+        openConfigurationFile()
+        wait("the file to be opened") { self.opened == ["system\t/Users/me/.git-reflector/config.toml"] }
+    }
+
+    @MainActor func testOpensTheConfigurationFileInTheAppThatWasChosen() {
+        // As the settings would have them after "Choose…", which opens a panel of the system.
+        app.launchArguments += ["-editorKind", "app", "-editorApp", "/System/Applications/TextEdit.app"]
+        app.launch()
+        openConfigurationFile()
+        wait("the file to be opened") {
+            self.opened == ["app\t/Users/me/.git-reflector/config.toml\t/System/Applications/TextEdit.app"]
+        }
+
+        // Settings say which app it is, and offer to choose another.
+        openSettings("Editor")
+        XCTAssertTrue(app.staticTexts["TextEdit"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Choose…"].exists)
+    }
+
+    /// Choosing the app as a user does, in the panel of the system.
+    @MainActor func testChoosesTheAppToOpenTheConfigurationFileIn() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        openSettings("Editor")
+        XCTAssertTrue(app.staticTexts["Open files with"].waitForExistence(timeout: 5))
+        app.popUpButtons.matching(NSPredicate(format: "value == %@", "The app macOS picks")).firstMatch.click()
+        app.menuItems["An app I choose"].click()
+        XCTAssertTrue(app.staticTexts["None chosen"].waitForExistence(timeout: 5))
+
+        // Backing out of the panel chooses nothing.
+        app.buttons["Choose…"].click()
+        let panel = app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        XCTAssertTrue(panel.staticTexts["The app to open the reflector's configuration file in"].exists)
+        panel.buttons["Cancel"].click()
+        wait("the panel to close") { !panel.exists }
+        XCTAssertTrue(app.staticTexts["None chosen"].exists)
+
+        // The panel takes a path typed into its "Go to the folder" field.
+        app.buttons["Choose…"].click()
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText("/System/Applications/TextEdit.app\n")
+        let choose = panel.buttons["Choose"]
+        wait("the app to be picked in the panel") { choose.isEnabled }
+        choose.click()
+        wait("the panel to close") { !panel.exists }
+        XCTAssertTrue(app.staticTexts["TextEdit"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["None chosen"].exists)
+
+        // And that is the app the file opens in from then on.
+        app.typeKey("w", modifierFlags: .command)
+        openConfigurationFile()
+        wait("the file to be opened") {
+            self.opened == ["app\t/Users/me/.git-reflector/config.toml\t/System/Applications/TextEdit.app"]
+        }
+    }
+
+    /// The whole way with a command, written in Settings as a user would: nothing stands in
+    /// for anything here, and the command is one that only writes down what it was given.
+    @MainActor func testOpensTheConfigurationFileWithTheCommandThatWasWritten() throws {
+        let output = URL(fileURLWithPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).opened")
+        defer { try? FileManager.default.removeItem(at: output) }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+
+        openSettings("Editor")
+        // The one pop-up button of Settings, next to "Open files with".
+        XCTAssertTrue(app.staticTexts["Open files with"].waitForExistence(timeout: 5))
+        let kind = app.popUpButtons.matching(NSPredicate(format: "value == %@", "The app macOS picks")).firstMatch
+        XCTAssertTrue(kind.exists)
+        XCTAssertEqual(kind.value as? String, "The app macOS picks")
+        // With macOS picking there is no command to write, and no app to choose.
+        XCTAssertFalse(app.textFields["Command"].exists)
+        XCTAssertFalse(app.buttons["Choose…"].exists)
+
+        kind.click()
+        app.menuItems["A command"].click()
+        let command = app.textFields["Command"]
+        XCTAssertTrue(command.waitForExistence(timeout: 5))
+        command.click()
+        command.typeText("printf 'opened %s' {file} >\(output.path)")
+        app.typeKey("w", modifierFlags: .command)
+
+        openConfigurationFile()
+        wait("the command to have run") {
+            (try? String(contentsOf: output, encoding: .utf8)) == "opened /Users/me/.git-reflector/config.toml"
+        }
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertFalse(app.staticTexts["The file didn't open"].exists)
+    }
+
+    @MainActor func testSaysWhenTheCommandFails() {
+        app.launchArguments += [
+            "-editorKind", "command", "-editorCommand", "echo 'no such editor here' >&2; exit 3; :",
+        ]
+        app.launch()
+        openConfigurationFile()
+
+        XCTAssertTrue(app.staticTexts["The file didn't open"].waitForExistence(timeout: 10))
+        let said = NSPredicate(format: "value CONTAINS %@ AND value CONTAINS %@", "status 3", "no such editor here")
+        XCTAssertTrue(app.staticTexts.matching(said).firstMatch.exists)
+        // From there it is one step to where the command is.
+        XCTAssertTrue(app.buttons["Settings…"].exists)
+        app.buttons["OK"].click()
+        wait("the alert to go") { !self.app.staticTexts["The file didn't open"].exists }
+    }
+
+    /// Finder for real, since it is always there: a window of it comes up on the folder of the
+    /// configuration file, with the file in it, and the test closes the window again.
+    @MainActor func testShowsTheConfigurationFileInFinder() throws {
+        let folder = URL(fileURLWithPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8))-config")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "reflector.toml")
+        try Data("# a reflector's configuration\n".utf8).write(to: file)
+        reflector.restart(with: MockReflector.state(configFile: file.path))
+
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        let window = finder.windows[folder.lastPathComponent]
+        XCTAssertFalse(window.exists)
+
+        app.launch()
+        open("Identities")
+        XCTAssertTrue(app.buttons["Show in Finder"].waitForExistence(timeout: 10))
+        app.buttons["Show in Finder"].click()
+
+        XCTAssertTrue(window.waitForExistence(timeout: 15), "no Finder window on \(folder.lastPathComponent)")
+        defer { window.buttons[XCUIIdentifierCloseWindow].click() }
+        let named = NSPredicate(
+            format: "value == %@ OR label == %@ OR title == %@", "reflector.toml", "reflector.toml", "reflector.toml")
+        let shown = window.descendants(matching: .any).matching(named).firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 10), "the file isn't in the window")
+        // Nothing was handed to an editor on the way.
+        XCTAssertTrue(opened.isEmpty)
+    }
+
+    /// An editor for real, this once: TextEdit, which every Mac has, with a file the test
+    /// makes. The test quits TextEdit after, unless it was running before the test came.
+    @MainActor func testOpensTheConfigurationFileInARealEditor() throws {
+        let editor = XCUIApplication(bundleIdentifier: "com.apple.TextEdit")
+        try XCTSkipIf(editor.state != .notRunning, "TextEdit is in use, and the test would have to quit it")
+        let folder = URL(fileURLWithPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8))-edit")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "reflector-\(UUID().uuidString.prefix(6)).toml")
+        try Data("# a reflector's configuration\n".utf8).write(to: file)
+        reflector.restart(with: MockReflector.state(configFile: file.path))
+
+        app.launchEnvironment["GIT_REFLECTOR_EDITOR_LOG"] = nil
+        app.launchArguments += ["-editorKind", "app", "-editorApp", "/System/Applications/TextEdit.app"]
+        app.launch()
+        open("Identities")
+        XCTAssertTrue(app.buttons["Open in Editor"].waitForExistence(timeout: 10))
+        app.buttons["Open in Editor"].click()
+        defer { editor.terminate() }
+
+        XCTAssertTrue(editor.wait(for: .runningForeground, timeout: 20), "TextEdit didn't come up")
+        let window = editor.windows.matching(NSPredicate(format: "title CONTAINS %@", file.lastPathComponent))
+            .firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 15), "TextEdit has no window on \(file.lastPathComponent)")
+        XCTAssertFalse(app.staticTexts["The file didn't open"].exists)
+    }
+
+    /// The same bar, with the same file, is under each of the panes of the configuration.
+    @MainActor func testOffersTheConfigurationFileUnderEachPaneOfIt() {
+        app.launch()
+        for pane in ["Identities", "Access Rules", "Rewrites", "Upstreams"] {
+            open(pane)
+            XCTAssertTrue(app.buttons["Open in Editor"].waitForExistence(timeout: 10), pane)
+            XCTAssertTrue(configurationFile.exists, pane)
+            XCTAssertTrue(app.buttons["Show in Finder"].exists, pane)
+        }
+        open("Activity")
+        wait("the bar to go with the pane") { !self.app.buttons["Open in Editor"].exists }
+        XCTAssertTrue(opened.isEmpty)
+    }
+
+    // MARK: - Notifications, the real ones
+
+    /// A prompt that waits is on the screen as a notification, also with the app in front,
+    /// and Allow in it is an answer.
+    @MainActor func testAllowsFromANotification() throws {
+        try haveMacOS(allowNotifications: true)
+        launchWantingNotifications()
+        let note = notification(saying: "ci-runner wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        XCTAssertTrue(note.label.contains("git@github.com:someone/their-lib"), note.label)
+        XCTAssertTrue(note.label.contains("From 192.0.2.77:50123"), note.label)
+
+        choose("Allow", in: note)
+        wait("the reflector to be told") { self.reflector.requests.last == #"POST /prompts/p1 {"answer":"allow"}"# }
+        // The prompt is over, in the app and on the screen.
+        wait("the notification to go") { !note.exists }
+        open("Prompts")
+        XCTAssertTrue(app.staticTexts["Nothing to confirm"].waitForExistence(timeout: 5))
+    }
+
+    /// The case notifications are for: the user is in another app when a request comes. The
+    /// answer is given where the notification is, and the user stays where they were.
+    @MainActor func testDeniesFromANotificationWithoutComingToTheApp() throws {
+        try haveMacOS(allowNotifications: true)
+        reflector.restart(with: MockReflector.state())
+        launchWantingNotifications()
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        wait("the app to be behind") { self.app.state == .runningBackground }
+
+        let prompt = reflector.openPrompt(
+            identity: "dev-box", repository: "git@example.com:team/service", service: "git-receive-pack")
+        let note = notification(saying: "dev-box wants to push")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        choose("Deny", in: note)
+
+        wait("the reflector to be told") {
+            self.reflector.requests.last == "POST /prompts/\(prompt) {\"answer\":\"deny\"}"
+        }
+        wait("the notification to go") { !note.exists }
+        XCTAssertEqual(app.state, .runningBackground, "answering brought the app to the front")
+    }
+
+    /// With Allow alone asked for in Settings, macOS gives it a button of its own.
+    @MainActor func testAllowsWithTheOneButtonOfANotification() throws {
+        try haveMacOS(allowNotifications: true)
+        app.launchArguments += ["-notificationActions", "allowOnly"]
+        launchWantingNotifications()
+        let note = notification(saying: "ci-runner wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        point(at: note)
+        XCTAssertTrue(note.buttons["Allow"].waitForExistence(timeout: 5))
+        XCTAssertFalse(note.menuButtons["Options"].exists)
+        note.buttons["Allow"].click()
+
+        wait("the reflector to be told") { self.reflector.requests.last == #"POST /prompts/p1 {"answer":"allow"}"# }
+        wait("the notification to go") { !note.exists }
+    }
+
+    /// What the notifications offer is chosen in Settings, and holds from the next one on.
+    @MainActor func testChoosesInSettingsWhatANotificationOffers() throws {
+        try haveMacOS(allowNotifications: true)
+        reflector.restart(with: MockReflector.state())
+        launchWantingNotifications()
+        openSettings("Prompts")
+        let offers = app.popUpButtons.matching(NSPredicate(format: "value == %@", "Allow and Deny, in a menu"))
+            .firstMatch
+        XCTAssertTrue(offers.waitForExistence(timeout: 5))
+        offers.click()
+        app.menuItems["Allow, as a button"].click()
+        app.typeKey("w", modifierFlags: .command)
+
+        reflector.openPrompt(identity: "dev-box", repository: "git@example.com:team/service")
+        let note = notification(saying: "dev-box wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        point(at: note)
+        XCTAssertTrue(note.buttons["Allow"].waitForExistence(timeout: 5))
+        XCTAssertFalse(note.menuButtons["Options"].exists)
+    }
+
+    /// A prompt that is over, answered elsewhere or run out, takes its notification with it:
+    /// one left on the screen would offer an answer to nothing.
+    @MainActor func testTakesTheNotificationBackWhenThePromptCloses() throws {
+        try haveMacOS(allowNotifications: true)
+        launchWantingNotifications()
+        let note = notification(saying: "ci-runner wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        // Under the pointer it stays for as long as the pointer does, so its going is the app's doing.
+        point(at: note)
+        XCTAssertTrue(note.buttons["Close"].waitForExistence(timeout: 5))
+
+        reflector.change(["type": "prompt_closed", "id": "p1", "outcome": "unanswered"])
+        wait("the notification to go") { !note.exists }
+        XCTAssertEqual(reflector.requests, ["POST /prompts/p1/seen"])
+    }
+
+    /// And so does a reflector that goes away: its prompts went with it.
+    @MainActor func testTakesTheNotificationBackWhenTheReflectorGoes() throws {
+        try haveMacOS(allowNotifications: true)
+        launchWantingNotifications()
+        let note = notification(saying: "ci-runner wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        point(at: note)
+        XCTAssertTrue(note.buttons["Close"].waitForExistence(timeout: 5))
+
+        reflector.stop()
+        wait("the notification to go") { !note.exists }
+    }
+
+    /// Quitting the app takes its notifications along.
+    @MainActor func testTakesTheNotificationBackWhenTheAppQuits() throws {
+        try haveMacOS(allowNotifications: true)
+        launchWantingNotifications()
+        let note = notification(saying: "ci-runner wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        point(at: note)
+        XCTAssertTrue(note.buttons["Close"].waitForExistence(timeout: 5))
+
+        // The keys go to the app again: the pointer's being over the notification took them.
+        app.activate()
+        app.typeKey("q", modifierFlags: .command)
+        wait("the app to quit") { self.app.state == .notRunning }
+        wait("the notification to go") { !note.exists }
+    }
+
+    /// Clicking the notification itself is no answer. It brings the app up, with the prompt.
+    @MainActor func testComesToTheFrontWhenANotificationIsClicked() throws {
+        try haveMacOS(allowNotifications: true)
+        reflector.restart(with: MockReflector.state())
+        launchWantingNotifications()
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        wait("the app to be behind") { self.app.state == .runningBackground }
+
+        let prompt = reflector.openPrompt(identity: "dev-box", repository: "git@example.com:team/service")
+        let note = notification(saying: "dev-box wants to fetch")
+        XCTAssertTrue(note.waitForExistence(timeout: 10), "no notification of the prompt; \(whatMacOSShows)")
+        note.click()
+
+        wait("the app to come to the front") { self.app.state == .runningForeground }
+        XCTAssertEqual(reflector.requests, ["POST /prompts/\(prompt)/seen"])
+        open("Prompts")
+        XCTAssertTrue(app.staticTexts["dev-box wants to fetch"].waitForExistence(timeout: 5))
+    }
+
+    /// With notifications not wanted in the app there are none, whatever macOS allows.
+    @MainActor func testShowsNoNotificationWhenNoneAreWanted() throws {
+        try haveMacOS(allowNotifications: true)
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        wait("the app to say it has the prompt") { self.reflector.requests == ["POST /prompts/p1/seen"] }
+        XCTAssertFalse(notification(saying: "ci-runner wants to fetch").waitForExistence(timeout: 3))
+    }
+
+    // MARK: - The panel of prompts
+
+    /// With the panel on, a prompt that waits is on the screen with a button for each answer.
+    @MainActor func testAllowsInThePanel() {
+        app.launchArguments += ["-showsPromptPanel", "<true/>"]
+        app.launch()
+        // The window is on Activity, so these are the panel's: no other Allow is on the screen.
+        XCTAssertTrue(app.buttons["Allow"].waitForExistence(timeout: 10), "no panel with the prompt")
+        XCTAssertTrue(app.staticTexts["ci-runner wants to fetch"].exists)
+        XCTAssertTrue(app.staticTexts["git@github.com:someone/their-lib"].exists)
+        XCTAssertTrue(app.buttons["Deny"].exists)
+
+        app.buttons["Allow"].click()
+        wait("the reflector to be told") { self.reflector.requests.last == #"POST /prompts/p1 {"answer":"allow"}"# }
+        wait("the panel to go") { !self.app.buttons["Allow"].exists }
+    }
+
+    /// A refused request and an unknown key in the panel: one put away, the other shown in
+    /// the app.
+    @MainActor func testShowsAndDismissesWhatWasRefusedInThePanel() {
+        app.launchArguments += ["-showsRefusalsInPanel", "<true/>", "-showsUnknownKeysInPanel", "<true/>"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Dismiss"].exists)
+
+        let now = Int(Date.now.timeIntervalSince1970)
+        reflector.change([
+            "type": "access_refusal_seen", "id": "r2",
+            "access_refusal": MockReflector.accessRefusal(
+                identity: "dev-box", repository: "git@github.com:myorg/backend", reason: "not_allowed", write: true,
+                firstSeen: now, lastSeen: now),
+        ])
+        XCTAssertTrue(app.staticTexts["Push refused for dev-box"].waitForExistence(timeout: 5), "no panel")
+        XCTAssertTrue(app.staticTexts["Its rule allows fetching only, from 192.0.2.77:50200"].exists)
+        app.buttons["Dismiss"].click()
+        wait("the panel to go") { !self.app.staticTexts["Push refused for dev-box"].exists }
+
+        var key = MockReflector.scene()["unknown_keys"] as? [String: [String: Any]] ?? [:]
+        key["k1"]?["fingerprint"] = "SHA256:another"
+        reflector.change(["type": "unknown_key_seen", "id": "k2", "unknown_key": key["k1"] ?? [:]])
+        XCTAssertTrue(app.staticTexts["An unknown key was offered"].waitForExistence(timeout: 5))
+        app.buttons["Show"].click()
+        // The window goes to the pane it is about, and the panel is done with it.
+        XCTAssertTrue(app.buttons["Add to Identity…"].waitForExistence(timeout: 5))
+        wait("the panel to go") { !self.app.buttons["Dismiss"].exists }
+    }
+
+    /// The user is in another app when a request comes. The panel shows over it, the answer
+    /// is given there, and the user stays where they were.
+    @MainActor func testDeniesInThePanelWithoutComingToTheApp() {
+        reflector.restart(with: MockReflector.state())
+        app.launchArguments += ["-showsPromptPanel", "<true/>"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Deny"].exists)
+        XCUIApplication(bundleIdentifier: "com.apple.finder").activate()
+        wait("the app to be behind") { self.app.state == .runningBackground }
+
+        let prompt = reflector.openPrompt(
+            identity: "dev-box", repository: "git@example.com:team/service", service: "git-receive-pack")
+        XCTAssertTrue(
+            app.staticTexts["dev-box wants to push"].waitForExistence(timeout: 10), "no panel with the prompt")
+        // Clicked as a point of the screen: a click on a button as the app's would have the
+        // test bring the app to the front itself, which is what this is to tell apart.
+        let deny = app.buttons["Deny"].frame
+        let menuBar = XCUIApplication(bundleIdentifier: "com.apple.finder").menuBars.firstMatch
+        XCTAssertEqual(menuBar.frame.origin, .zero)
+        menuBar.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: deny.midX, dy: deny.midY)).click()
+
+        wait("the reflector to be told") {
+            self.reflector.requests.last == "POST /prompts/\(prompt) {\"answer\":\"deny\"}"
+        }
+        wait("the panel to go") { !self.app.buttons["Deny"].exists }
+        XCTAssertEqual(app.state, .runningBackground, "answering brought the app to the front")
+    }
+
+    /// The panel goes with the prompt, however the prompt ends, and with the reflector.
+    @MainActor func testTakesThePanelAwayWhenNothingWaits() {
+        app.launchArguments += ["-showsPromptPanel", "<true/>"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Allow"].waitForExistence(timeout: 10), "no panel with the prompt")
+
+        reflector.change(["type": "prompt_closed", "id": "p1", "outcome": "unanswered"])
+        wait("the panel to go") { !self.app.buttons["Allow"].exists }
+
+        reflector.openPrompt(identity: "dev-box", repository: "git@example.com:team/service")
+        XCTAssertTrue(app.staticTexts["dev-box wants to fetch"].waitForExistence(timeout: 10))
+        reflector.stop()
+        wait("the panel to go") { !self.app.buttons["Allow"].exists }
+        XCTAssertEqual(reflector.requests.filter { $0.contains("answer") }, [])
+    }
+
+    /// Each prompt has its own buttons, and an answer to one leaves the other waiting.
+    @MainActor func testAnswersEachOfTwoPromptsInThePanel() {
+        app.launchArguments += ["-showsPromptPanel", "<true/>"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Allow"].waitForExistence(timeout: 10), "no panel with the prompt")
+        let second = reflector.openPrompt(identity: "dev-box", repository: "git@example.com:team/service")
+        wait("the second prompt to show") { self.app.buttons.matching(identifier: "Deny").count == 2 }
+
+        // The one that came first is the first.
+        app.buttons.matching(identifier: "Deny").element(boundBy: 0).click()
+        wait("the reflector to be told") { self.reflector.requests.last == #"POST /prompts/p1 {"answer":"deny"}"# }
+        wait("the first prompt to go") { self.app.buttons.matching(identifier: "Deny").count == 1 }
+        XCTAssertTrue(app.staticTexts["dev-box wants to fetch"].exists)
+        XCTAssertFalse(app.staticTexts["ci-runner wants to fetch"].exists)
+
+        app.buttons["Allow"].click()
+        wait("the reflector to be told") {
+            self.reflector.requests.last == "POST /prompts/\(second) {\"answer\":\"allow\"}"
+        }
+        wait("the panel to go") { !self.app.buttons["Allow"].exists }
+    }
+
+    /// The panel is turned on in Settings, and put where the user wants it there.
+    @MainActor func testTurnsThePanelOnAndPutsItSomewhereInSettings() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        wait("the app to say it has the prompt") { self.reflector.requests == ["POST /prompts/p1/seen"] }
+        XCTAssertFalse(app.buttons["Allow"].exists, "a panel that nobody asked for")
+
+        openSettings("Prompts")
+        XCTAssertTrue(app.staticTexts["Show prompts in a panel"].waitForExistence(timeout: 5))
+        let shows = app.checkBoxes["Show prompts in a panel"]
+        shows.click()
+        let allow = app.buttons["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 5), "no panel with the prompt")
+        let screen = NSScreen.main?.frame.size ?? .zero
+        XCTAssertGreaterThan(allow.frame.midX, screen.width / 2)
+        XCTAssertLessThan(allow.frame.midY, screen.height / 2)
+
+        // Somewhere else: at the bottom.
+        let place = app.popUpButtons.matching(NSPredicate(format: "value == %@", "At the top right")).firstMatch
+        place.click()
+        app.menuItems["At the bottom right"].click()
+        wait("the panel to move") { allow.frame.midY > screen.height / 2 }
+        XCTAssertGreaterThan(allow.frame.midX, screen.width / 2)
+
+        shows.click()
+        wait("the panel to go") { !allow.exists }
+    }
+
+    // MARK: - Notifications that macOS has turned off
+
+    /// What macOS allows the app is the user's to say, in System Settings. The test says it
+    /// as they would, there, and puts it back.
+    @MainActor func testSaysWhenMacOSWontShowNotifications() throws {
+        try haveMacOS(allowNotifications: false)
+        launchWantingNotifications()
+        openSettings("Prompts")
+        XCTAssertTrue(app.staticTexts["Notify of prompts"].waitForExistence(timeout: 5))
+        let notifies = app.checkBoxes["Notify of prompts"]
+        let warning = app.staticTexts["macOS has notifications turned off for Git Reflector"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+
+        // Settings say so, and the pane where a prompt waits says so too.
+        XCTAssertEqual(app.buttons.matching(identifier: "Open Notification Settings…").count, 1)
+        app.typeKey("w", modifierFlags: .command)
+        open("Prompts")
+        XCTAssertTrue(app.staticTexts["ci-runner wants to fetch"].waitForExistence(timeout: 10))
+        let said = NSPredicate(format: "value BEGINSWITH %@", "macOS has notifications turned off for Git Reflector")
+        XCTAssertTrue(app.staticTexts.matching(said).firstMatch.waitForExistence(timeout: 5))
+        // The prompt is still the app's to answer: the reflector was told it has been seen.
+        wait("the app to say it has the prompt") { self.reflector.requests == ["POST /prompts/p1/seen"] }
+        // And nothing of it is among the notifications.
+        XCTAssertFalse(notification(saying: "ci-runner wants to fetch").exists)
+
+        // With notifications not wanted in the app there is nothing to warn of.
+        openSettings("Prompts")
+        notifies.click()
+        wait("the warning to go") { !warning.exists }
+        notifies.click()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+
+        // The button leads to where the user turns them on, and the app sees it when they
+        // have: coming back to it is enough.
+        app.buttons.matching(identifier: "Open Notification Settings…").firstMatch.click()
+        let systemSettings = XCUIApplication(bundleIdentifier: Self.systemSettings)
+        let allow = systemSettings.switches["allow-notifications"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 20), "System Settings isn't on the app's notifications")
+        allow.click()
+        wait("macOS to allow them") { "\(allow.value ?? "")" == "1" }
+        Self.notificationsAllowed = true
+        systemSettings.terminate()
+        app.activate()
+        wait("the warning to go") { !warning.exists }
+    }
+
+    // MARK: - Live Activities
+
+    /// The user is in another app when a request comes. macOS shows it by the menu bar, the
+    /// answer is given there, and the user stays where they were.
+    @MainActor func testAllowsInALiveActivityWithoutComingToTheApp() throws {
+        try launchShowingLiveActivities(with: MockReflector.state())
+        XCTAssertFalse(liveActivity.exists)
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        wait("the app to be behind") { self.app.state == .runningBackground }
+
+        let prompt = reflector.openPrompt(
+            identity: "dev-box", repository: "git@example.com:team/service", service: "git-receive-pack")
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
+        liveActivity.click()
+        let agent = XCUIApplication(bundleIdentifier: Self.menuBarAgent)
+        XCTAssertTrue(agent.staticTexts["dev-box wants to push"].waitForExistence(timeout: 5))
+        XCTAssertTrue(agent.staticTexts["git@example.com:team/service"].exists)
+        agent.buttons["Allow"].firstMatch.click()
+
+        wait("the reflector to be told") {
+            self.reflector.requests.last == "POST /prompts/\(prompt) {\"answer\":\"allow\"}"
+        }
+        wait("the Live Activity to go") { !self.liveActivity.exists }
+        wait("the user to be back where they were") { finder.state == .runningForeground }
+        XCTAssertEqual(app.state, .runningBackground, "answering left the app in front")
+    }
+
+    @MainActor func testDeniesInALiveActivity() throws {
+        try launchShowingLiveActivities()
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
+        liveActivity.click()
+        let deny = XCUIApplication(bundleIdentifier: Self.menuBarAgent).buttons["Deny"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 5))
+        deny.click()
+
+        wait("the reflector to be told") { self.reflector.requests.last == "POST /prompts/p1 {\"answer\":\"deny\"}" }
+        wait("the Live Activity to go") { !self.liveActivity.exists }
+    }
+
+    /// The Live Activity goes with the prompt, however the prompt ends, and with the app.
+    @MainActor func testTakesTheLiveActivityAwayWhenNothingWaits() throws {
+        try launchShowingLiveActivities()
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
+        reflector.change(["type": "prompt_closed", "id": "p1", "outcome": "unanswered"])
+        wait("the Live Activity to go") { !self.liveActivity.exists }
+
+        reflector.openPrompt(
+            identity: "dev-box", repository: "git@example.com:team/service", service: "git-upload-pack")
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity for the next prompt")
+        app.activate()
+        app.typeKey("q", modifierFlags: .command)
+        wait("the app to quit") { self.app.state == .notRunning }
+        wait("the Live Activity to go with the app") { !self.liveActivity.exists }
+    }
+
+    /// Nothing else on the Mac can answer by opening a link of its own making.
+    @MainActor func testTakesNoAnswerFromALinkThatIsntItsOwn() throws {
+        try launchShowingLiveActivities()
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
+        NSWorkspace.shared.open(URL(string: "git-reflector-swift-ui://answer?prompt=p1&answer=allow&token=guessed")!)
+        XCTAssertEqual(reflector.requests.filter { $0.contains("answer") }, [])
+        XCTAssertTrue(liveActivity.exists)
+    }
+
+    @MainActor func testShowsNoLiveActivityUnlessWanted() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        sleep(3)
+        XCTAssertFalse(liveActivity.exists)
+    }
+
+    /// Switched on in Settings, the prompt that waits shows; switched off, it goes.
+    @MainActor func testTurnsLiveActivitiesOnAndOffInSettings() throws {
+        try XCTSkipUnless(Self.hasLiveActivities, "macOS has Live Activities of apps from 27.3")
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        openSettings("Prompts")
+        let toggle = app.checkBoxes["Show prompts as Live Activities"]
+        XCTAssertTrue(app.staticTexts["Show prompts as Live Activities"].waitForExistence(timeout: 5))
+        XCTAssertFalse(liveActivity.exists)
+        toggle.click()
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity for the prompt that waited")
+
+        toggle.click()
+        wait("the Live Activity to go") { !self.liveActivity.exists }
+    }
+
+    // MARK: - Starting at login
+
+    /// The real thing: macOS takes the app as a login item, remembers it past the app's quitting,
+    /// and gives it up again.
+    @MainActor func testStartsAtLoginWhenToldTo() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        openSettings("General")
+        XCTAssertTrue(app.staticTexts["Start at login"].waitForExistence(timeout: 5))
+        let toggle = app.checkBoxes["Start at login"]
+        func isOn() -> Bool { "\(toggle.value ?? "")" == "1" }
+        // Whatever happens below, the Mac isn't left starting a test's build at login.
+        addTeardownBlock { @MainActor in
+            if self.app.state == .notRunning { self.app.launch() }
+            self.app.activate()
+            self.openSettings("General")
+            if toggle.waitForExistence(timeout: 5), isOn() { toggle.click() }
+        }
+        XCTAssertFalse(isOn(), "the app starts at login before it was told to")
+
+        toggle.click()
+        wait("macOS to take the app as a login item") { isOn() }
+        XCTAssertFalse(app.staticTexts["Starting at login couldn't be switched"].exists)
+
+        // It is macOS that keeps it, so it is there for an app started anew.
+        app.typeKey("q", modifierFlags: .command)
+        wait("the app to quit") { self.app.state == .notRunning }
+        app.launch()
+        openSettings("General")
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(isOn(), "macOS forgot the login item")
+
+        toggle.click()
+        wait("macOS to give the login item up") { !isOn() }
+    }
+
+    // MARK: - Settings
+
+    @MainActor func testMovesToTheReflectorAtAnotherSocket() throws {
+        let other = MockReflector(
+            socketPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).sock", state: MockReflector.state())
+        try other.start()
+        defer { other.stop() }
+        other.startTransfer(identity: "dev-box", repository: "git@example.com:other/reflector")
+
+        app.launch()
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
+        wait("the app to follow the first reflector") { self.reflector.followerCount == 1 }
+        XCTAssertEqual(other.followerCount, 0)
+
+        openSettings("Connection")
+        let field = app.textFields["Control socket"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, reflector.socketPath)
+        // The path is the one in use, so there is nothing to connect to yet.
+        XCTAssertFalse(app.buttons["Connect"].isEnabled)
+
+        // Return in the field takes the new path.
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(other.socketPath + "\n")
+        XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["git@github.com:myorg/backend"].exists)
+        wait("the app to leave the first reflector for the other") {
+            self.reflector.followerCount == 0 && other.followerCount == 1
+        }
+        XCTAssertFalse(app.buttons["Connect"].isEnabled)
+
+        // And so does the button, here on the way back.
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(reflector.socketPath)
+        XCTAssertTrue(app.buttons["Connect"].isEnabled)
+        app.buttons["Connect"].click()
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
+        wait("the app to come back to the first reflector") {
+            self.reflector.followerCount == 1 && other.followerCount == 0
+        }
+    }
+
+    /// "Use Default" goes to the socket in the home folder. The app is given a home of the
+    /// test's making here, so that it is the test's reflector it finds there and not the user's.
+    @MainActor func testGoesBackToTheDefaultSocket() throws {
+        let home = URL(fileURLWithPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8))-home")
+        try FileManager.default.createDirectory(
+            at: home.appending(path: ".git-reflector"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        let atHome = MockReflector(
+            socketPath: home.appending(path: ".git-reflector/control.sock").path, state: MockReflector.state())
+        try atHome.start()
+        defer { atHome.stop() }
+        atHome.startTransfer(identity: "dev-box", repository: "git@example.com:at/home")
+        app.launchEnvironment["CFFIXED_USER_HOME"] = home.path
+
+        app.launch()
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
+        openSettings("Connection")
+        let field = app.textFields["Control socket"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        app.buttons["Use Default"].click()
+
+        XCTAssertEqual(field.value as? String, atHome.socketPath)
+        XCTAssertTrue(app.staticTexts["git@example.com:at/home"].waitForExistence(timeout: 10))
+        wait("the app to move to the reflector at the default socket") {
+            self.reflector.followerCount == 0 && atHome.followerCount == 1
+        }
+    }
+
+    @MainActor func testKeepsTheSocketItWasGiven() throws {
+        let other = MockReflector(
+            socketPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).sock", state: MockReflector.state())
+        try other.start()
+        defer { other.stop() }
+        other.startTransfer(identity: "dev-box", repository: "git@example.com:other/reflector")
+
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        openSettings("Connection")
+        let field = app.textFields["Control socket"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.click()
+        field.typeKey("a", modifierFlags: .command)
+        field.typeText(other.socketPath + "\n")
+        XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 10))
+
+        // Started again with no socket named, the app goes to the one it was last given.
+        app.terminate()
+        app.launchArguments.removeFirst(2)
+        XCTAssertFalse(app.launchArguments.contains("-socketPath"))
+        app.launch()
+        XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 10))
+        wait("the app to follow the reflector it was given") { other.followerCount == 1 }
+        XCTAssertEqual(reflector.followerCount, 0)
+    }
+
+    // MARK: - Whether the reflector is there
+
+    @MainActor func testSaysWhenThereIsNoReflectorAndFindsOneThatComes() throws {
+        reflector.stop()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["No reflector"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Nothing is listening on \(reflector.socketPath)."].exists)
+        XCTAssertTrue(app.buttons["Try Again"].exists)
+
+        // The app keeps trying by itself, so there is no saying whether the button is still
+        // there to press by now.
+        try reflector.start()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor func testTriesAgainWhenAsked() throws {
+        reflector.stop()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["No reflector"].waitForExistence(timeout: 10))
+        // Left alone for a while the app tries less and less often, up to every five seconds.
+        sleep(8)
+        XCTAssertTrue(app.buttons["Try Again"].exists)
+
+        try reflector.start()
+        app.buttons["Try Again"].click()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 3))
+    }
+
+    /// With socket activation the socket is there before the reflector: the app waits for the
+    /// reflector to come up, and doesn't say that there is none.
+    @MainActor func testWaitsForAReflectorThatIsStarting() {
+        reflector.beginStarting()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connecting…"].waitForExistence(timeout: 10))
+        sleep(3)
+        XCTAssertFalse(app.staticTexts["No reflector"].exists)
+        XCTAssertTrue(app.staticTexts["Connecting…"].exists)
+
+        reflector.finishStarting()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
+    }
+
+    @MainActor func testComesBackToAReflectorThatRestarted() {
+        app.launch()
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
+
+        reflector.restart(with: MockReflector.state())
+        XCTAssertTrue(app.staticTexts["Nothing in progress"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 5))
+    }
+
+    /// The Metrics pane has what the reflector counted, and keeps up with it.
+    @MainActor func testShowsWhatTheReflectorCounted() {
+        app.launch()
+        open("Metrics")
+        XCTAssertTrue(app.staticTexts["Open connections"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Requests by identity"].exists)
+        XCTAssertTrue(app.staticTexts["alice"].exists)
+        XCTAssertTrue(app.staticTexts["Allowed"].exists)
+
+        // Every metric as the reflector gives it, with a search through them, and back.
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+        // The switch between the two stays where it is when the search field comes.
+        let place = app.radioButtons["All Metrics"].frame
+        app.radioButtons["All Metrics"].click()
+        let series = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "git_reflector_connections_total{result=\"accepted\"}"))
+            .firstMatch
+        XCTAssertTrue(series.waitForExistence(timeout: 5), "no series written as a query for it is")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.exists)
+        // But for the little by which the chosen one of the two is wider.
+        XCTAssertEqual(app.radioButtons["All Metrics"].frame.minX, place.minX, accuracy: 4)
+        search.click()
+        search.typeText("logins unknown")
+        wait("the search to leave what it didn't find") { !series.exists }
+        search.typeKey("a", modifierFlags: .command)
+        search.typeKey(.delete, modifierFlags: [])
+        XCTAssertFalse(app.staticTexts["Open connections"].exists)
+        app.radioButtons["Overview"].click()
+        XCTAssertTrue(app.staticTexts["Open connections"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.searchFields.firstMatch.exists)
+
+        reflector.metrics = "git_reflector_connections_open 77\n"
+        XCTAssertTrue(app.staticTexts["77"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.staticTexts["alice"].exists)
+
+        // A reflector that counts nothing gives an empty page.
+        reflector.metrics = ""
+        XCTAssertTrue(app.staticTexts["Nothing counted"].waitForExistence(timeout: 15))
+    }
+
+    // MARK: -
+
+    @MainActor private func open(_ pane: String) {
+        let item = app.outlines.staticTexts[pane]
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "no \(pane) in the sidebar")
+        item.click()
+    }
+
+    /// The path of the configuration file, as the bar under a pane shows it.
+    @MainActor private var configurationFile: XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "value == %@", "/Users/me/.git-reflector/config.toml")).firstMatch
+    }
+
+    /// Presses "Open in Editor" under a pane of the configuration.
+    @MainActor private func openConfigurationFile() {
+        open("Identities")
+        XCTAssertTrue(app.buttons["Open in Editor"].waitForExistence(timeout: 10))
+        XCTAssertTrue(configurationFile.exists)
+        app.buttons["Open in Editor"].click()
+    }
+
+    /// The apps the app would have opened the file in so far, had it been let: a line for
+    /// each, as the app writes them.
+    private var opened: [String] {
+        ((try? String(contentsOf: editorLog, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
+
+    /// Starts the app as a user has it who wants to be notified of prompts.
+    @MainActor private func launchWantingNotifications() {
+        // Of prompts, and of nothing else: the tests are about those.
+        let place = app.launchArguments.firstIndex(of: "-notifiesOfPrompts")
+        XCTAssertNotNil(place)
+        if let place { app.launchArguments[place + 1] = "<true/>" }
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+    }
+
+    /// What draws Live Activities by the menu bar.
+    private static let menuBarAgent = "com.apple.MenuBarAgent"
+    private static var hasLiveActivities: Bool {
+        ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+    }
+
+    /// The app's Live Activity as it sits in the menu bar.
+    @MainActor private var liveActivity: XCUIElement {
+        XCUIApplication(bundleIdentifier: Self.menuBarAgent).menuBarItems
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'live-activity-pill' AND label == 'Git Reflector'"))
+            .firstMatch
+    }
+
+    @MainActor private func launchShowingLiveActivities(with state: [String: Any]? = nil) throws {
+        try XCTSkipUnless(Self.hasLiveActivities, "macOS has Live Activities of apps from 27.3")
+        if let state { reflector.restart(with: state) }
+        app.launchArguments += ["-showsLiveActivity", "<true/>"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+    }
+
+    private static let systemSettings = "com.apple.systempreferences"
+    private static let notificationCenter = "com.apple.notificationcenterui"
+    /// What macOS allows the app, once a test has seen to it, so that the next needn't look.
+    nonisolated(unsafe) private static var notificationsAllowed: Bool?
+
+    /// Has macOS allow the app's notifications, or not, the way a user does: with the switch
+    /// in System Settings. Nothing else does it, and no machine starts out with them allowed.
+    @MainActor private func haveMacOS(allowNotifications allowed: Bool) throws {
+        if allowed { try haveNotificationCenterRun() }
+        guard Self.notificationsAllowed != allowed else { return }
+        let systemSettings = XCUIApplication(bundleIdentifier: Self.systemSettings)
+        defer { systemSettings.terminate() }
+        let page = URL(
+            string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(Self.appIdentifier)")!
+        let allow = systemSettings.switches["allow-notifications"]
+        NSWorkspace.shared.open(page)
+        if !allow.waitForExistence(timeout: 20) {
+            // macOS lists the app once it has asked to notify, which it does when it starts.
+            systemSettings.terminate()
+            launchWantingNotifications()
+            app.terminate()
+            NSWorkspace.shared.open(page)
+            try XCTSkipUnless(
+                allow.waitForExistence(timeout: 20), "System Settings has no switch for the app's notifications")
+        }
+        if ("\(allow.value ?? "")" == "1") != allowed { allow.click() }
+        wait("macOS to take the switch") { ("\(allow.value ?? "")" == "1") == allowed }
+        Self.notificationsAllowed = allowed
+    }
+
+    /// Notification Center is what puts a notification on the screen. A machine that is set
+    /// up to run without it, as the ones CI is given are, shows none, also once it is started
+    /// there: such a machine has nothing to test.
+    @MainActor private func haveNotificationCenterRun() throws {
+        let center = XCUIApplication(bundleIdentifier: Self.notificationCenter)
+        try XCTSkipIf(center.state == .notRunning, "Notification Center isn't running on this machine")
+    }
+
+    /// A notification on the screen with this in its title.
+    @MainActor private func notification(saying title: String) -> XCUIElement {
+        XCUIApplication(bundleIdentifier: Self.notificationCenter)
+            .groups.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
+    }
+
+    /// What Notification Center has on the screen, in a line, for when a notification that
+    /// ought to be there isn't: on a machine nobody can look at, it is all there is to go by.
+    @MainActor private var whatMacOSShows: String {
+        let center = XCUIApplication(bundleIdentifier: Self.notificationCenter)
+        let groups = center.groups.allElementsBoundByIndex.prefix(8).map { "\"\($0.label)\"" }
+        return "Notification Center is \(center.state == .notRunning ? "not running" : "running") with "
+            + "\(center.windows.count) windows and \(center.groups.count) groups: \(groups.joined(separator: ", "))"
+    }
+
+    /// Picks one of the two actions of a notification, which macOS keeps in a menu that
+    /// shows with the pointer over the notification. The menu's items aren't there for a
+    /// test to find, so they are picked with the keys: Allow is the first, Deny the second.
+    @MainActor private func choose(_ action: String, in note: XCUIElement) {
+        point(at: note)
+        let options = note.menuButtons["Options"]
+        XCTAssertTrue(options.waitForExistence(timeout: 5), "the notification has no menu of actions")
+        options.click()
+        let center = XCUIApplication(bundleIdentifier: Self.notificationCenter)
+        for _ in 0...(action == "Deny" ? 1 : 0) { center.typeKey(.downArrow, modifierFlags: []) }
+        center.typeKey(.return, modifierFlags: [])
+    }
+
+    /// Puts the pointer over a notification, from somewhere else: where it already is over
+    /// it, nothing moves, and the notification doesn't show what it shows under a pointer.
+    /// A notification is gone in seconds unless the pointer is over it, so there is no time to
+    /// ask another app where its things are: the pointer is put in the middle of the screen
+    /// as it is, and moved from there.
+    @MainActor private func point(at note: XCUIElement) {
+        let screen = CGDisplayBounds(CGMainDisplayID())
+        CGWarpMouseCursorPosition(CGPoint(x: screen.midX, y: screen.midY))
+        note.hover()
+    }
+
+    /// Opens the settings on one of their tabs.
+    @MainActor private func openSettings(_ tab: String) {
+        app.typeKey(",", modifierFlags: .command)
+        let button = app.toolbars.buttons[tab]
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "the settings have no \(tab) tab")
+        button.click()
+    }
+
+    /// Opens what the app's item in the menu bar opens.
+    @MainActor private func openMenu() {
+        let item = app.statusItems.firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 10), "no item in the menu bar")
+        item.click()
+    }
+
+    /// Gives the user back what they had copied before a test copied something.
+    @MainActor private func restore(_ text: String?) {
+        NSPasteboard.general.clearContents()
+        if let text { NSPasteboard.general.setString(text, forType: .string) }
+    }
+
+    @MainActor private func wait(_ what: String, timeout: TimeInterval = 5, until holds: @escaping () -> Bool) {
+        let deadline = Date.now.addingTimeInterval(timeout)
+        while !holds(), Date.now < deadline { usleep(50_000) }
+        XCTAssertTrue(holds(), "waited for \(what)")
+    }
+}
