@@ -1,0 +1,17 @@
+#!/bin/bash
+# Formats the sources and the project file in place. With --check it changes nothing and fails
+# if anything would change.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+if [[ "${1:-}" == "--check" ]]; then
+  xcrun swift-format lint --strict --recursive --parallel "${SOURCES[@]}"
+  # The project file is JSON that Xcode writes one way; an edit by hand may not be it.
+  if ! diff -u "$PROJECT/project.xcproj" <(xcrun xcprojformatter --input "$PROJECT") >&2; then
+    echo "error: $PROJECT/project.xcproj is not as Xcode writes it; run Scripts/format" >&2
+    exit 1
+  fi
+else
+  xcrun swift-format format --in-place --recursive --parallel "${SOURCES[@]}"
+  xcrun xcprojformatter --update "$PROJECT"
+fi

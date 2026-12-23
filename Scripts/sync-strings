@@ -1,0 +1,29 @@
+#!/bin/bash
+# Brings the string catalogs in step with the text in the code: builds the app, and has each
+# catalog take the strings the build found. Xcode does this by itself on a build; this is for
+# a build made without it. With --check it fails if a catalog had to change.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+project_xcodebuild build -configuration Debug 2>&1 | tail -n 20
+
+catalogs=(GitReflector/Localizable.xcstrings GitReflectorActivity/Localizable.xcstrings)
+before="$(shasum "${catalogs[@]}")"
+
+intermediates="$DERIVED_DATA/Build/Intermediates.noindex/GitReflector.build/Debug"
+for target in GitReflector GitReflectorActivity; do
+  args=()
+  while IFS= read -r file; do args+=(--stringsdata "$file"); done \
+    < <(find "$intermediates/$target.build" -name '*.stringsdata' | sort)
+  if [[ ${#args[@]} -eq 0 ]]; then
+    echo "error: the build left no strings for $target" >&2
+    exit 1
+  fi
+  xcrun xcstringstool sync "$target/Localizable.xcstrings" "${args[@]}"
+done
+
+if [[ "${1:-}" == "--check" && "$(shasum "${catalogs[@]}")" != "$before" ]]; then
+  git --no-pager diff -- "${catalogs[@]}" >&2 || true
+  echo "error: the string catalogs are behind the code; run Scripts/sync-strings" >&2
+  exit 1
+fi

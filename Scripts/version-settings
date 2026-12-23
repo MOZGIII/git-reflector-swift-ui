@@ -1,0 +1,24 @@
+#!/bin/bash
+# Says what a tag builds the app as, as settings for xcodebuild. The sources say no version
+# and know none: the project has 0.0.0 and build 0 in the place of one, which is what the app
+# is built as with no tag, and here no tag gives no settings.
+#
+#   usage: version-settings [<a tag, such as v1.2.3>]
+#
+# A version's tag, which is `v` and three numbers, is a release: the app is that version, and
+# its build is numbered the same, so that builds are in the order their versions are in,
+# whenever they were made. Any other tag is a build for trying out: it is named as its tag is,
+# and numbered 0, which is before every release and neither before nor after another such.
+set -euo pipefail
+
+TAG="${1:-}"
+[[ -n "$TAG" ]] || exit 0
+
+if [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo "MARKETING_VERSION=${TAG#v} CURRENT_PROJECT_VERSION=${TAG#v}"
+elif [[ "$TAG" =~ ^[A-Za-z0-9._+-]+$ ]]; then
+  echo "MARKETING_VERSION=${TAG#v} CURRENT_PROJECT_VERSION=0"
+else
+  echo "error: $TAG is no tag to name a build after" >&2
+  exit 1
+fi

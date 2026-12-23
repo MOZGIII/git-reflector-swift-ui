@@ -1,0 +1,13 @@
+#!/bin/bash
+# Runs the scheme's test plan: the package, the app's unit tests and the pictures of its panes,
+# and the UI tests, which run the app against the mock reflector. Arguments go to xcodebuild,
+# so `Scripts/test-app -only-testing:GitReflectorTests` runs a part of it.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+rm -rf TestResults.xcresult
+status=0
+project_xcodebuild test -resultBundlePath TestResults.xcresult "$@" 2>&1 | tee xcodebuild.log | tail -n 300 || status=$?
+# What failed is said where it failed, which is long gone from the end of the output.
+[[ $status -eq 0 ]] || report_test_failures xcodebuild.log
+exit $status

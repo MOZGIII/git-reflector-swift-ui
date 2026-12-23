@@ -1,0 +1,12 @@
+#!/bin/bash
+# Takes the pictures of the app that the README shows, anew, into Docs: the app runs against
+# the mock reflector, as in the UI tests, and its window is pictured in light and in dark. The
+# Mac has to be one a person can use just then: unlocked, and with nothing else going on.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+mkdir -p Docs
+# With TEST_RUNNER_ before its name xcodebuild gives a variable to the tests, without it.
+TEST_RUNNER_SCREENSHOTS_DIR="$ROOT/Docs" project_xcodebuild test \
+  -only-testing:GitReflectorUITests/Screenshots "$@" 2>&1 | tee xcodebuild.log | tail -n 40
+ls -l Docs/hero-*.png

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Builds the app as it is released. Arguments go to xcodebuild.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+project_xcodebuild build -configuration Release "$@" 2>&1 | tail -n 60

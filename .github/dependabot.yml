@@ -1,0 +1,16 @@
+version: 2
+updates:
+  - package-ecosystem: "swift"
+    directory: "/ReflectorKit"
+    schedule:
+      interval: "weekly"
+    groups:
+      swift: # one PR, so one CI run, per week
+        patterns: ["*"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions: # same
+        patterns: ["*"]

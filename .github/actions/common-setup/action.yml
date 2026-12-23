@@ -1,0 +1,26 @@
+name: "Common setup"
+description: "Apply the common setup steps for this codebase"
+inputs:
+  xcode:
+    description: "The path of the Xcode to build with; if empty the runner's default is used"
+    required: false
+    default: ""
+runs:
+  using: "composite"
+  steps:
+    - name: Select Xcode
+      shell: bash
+      env:
+        XCODE: ${{ inputs.xcode }}
+      run: sudo xcode-select -s "$XCODE"
+      if: ${{ inputs.xcode != '' }}
+
+    - name: Print build environment info
+      shell: bash
+      run: |
+        set -x
+        sw_vers
+        xcodebuild -version
+        swift --version
+        xcrun swift-format --version
+        env

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Packs the app built by Scripts/build-app for a release: a zip that keeps what a Mac
+# needs kept, named by version, in $DEST_DIR, and the zip's checksum in a `.sha256` beside it,
+# which is what the Homebrew cask is written from.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+DEST_DIR="${DEST_DIR:-$DERIVED_DATA/archives}"
+app="$DERIVED_DATA/Build/Products/Release/Git Reflector.app"
+[[ -d "$app" ]] || { echo "error: no app at $app; run Scripts/build-app" >&2; exit 1; }
+
+version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+mkdir -p "$DEST_DIR"
+archive="$DEST_DIR/Git-Reflector-$version-macos-$(uname -m).zip"
+rm -f "$archive"
+# ditto, not zip: it keeps the signature's extended attributes and the links inside the bundle.
+ditto -c -k --keepParent "$app" "$archive"
+codesign --verify --deep --strict "$app"
+# From inside the folder, so that the file names the zip and no path to it.
+(cd "$DEST_DIR" && shasum -a 256 "$(basename "$archive")" >"$(basename "$archive").sha256")
+echo "$archive"
