@@ -45,10 +45,20 @@ SwiftUI. It talks to a running reflector through its control API, on the local c
 With Homebrew:
 
 ```bash
+brew tap MOZGIII/tap
+```
+
+```bash
+brew trust --formula MOZGIII/tap/git-reflector
+```
+
+```bash
 brew install --cask MOZGIII/tap/git-reflector-swift-ui
 ```
 
-That installs git-reflector itself as well, from the same tap, if Homebrew hasn't yet.
+That installs git-reflector itself as well, from the same tap, if Homebrew hasn't yet. Homebrew
+takes the cask as trusted because it is named, and wants to be told of the formula the cask
+brings with it, which is what the second line is for.
 
 Or take the zip of the [latest release](https://github.com/MOZGIII/git-reflector-swift-ui/releases/latest)
 and move `Git Reflector.app` out of it into Applications. Each zip has its SHA-256 beside it, in
