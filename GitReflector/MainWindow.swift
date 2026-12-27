@@ -134,20 +134,36 @@ struct MainWindow: View {
     }
 }
 
-/// A pane in the sidebar. Its symbol says its color itself: macOS gives the symbols of a sidebar
-/// theirs only a moment after the window is there, and until then they can't be seen.
+/// A pane in the sidebar.
 private struct SidebarLabel: View {
     var title: LocalizedStringKey
     var symbol: String
-    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         Label {
             Text(title)
         } icon: {
-            Image(systemName: symbol)
-                .foregroundStyle(appearsActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+            SidebarSymbol(name: symbol)
         }
+    }
+}
+
+/// The symbol of a pane in the sidebar. It says its color itself: macOS gives the symbols of a
+/// sidebar theirs only a moment after the window is there, and until then they can't be seen.
+/// It is a view of its own because only inside the icon does macOS say what is behind it.
+private struct SidebarSymbol: View {
+    var name: String
+    @Environment(\.appearsActive) private var appearsActive
+    @Environment(\.backgroundProminence) private var backgroundProminence
+
+    var body: some View {
+        Image(systemName: name).foregroundStyle(color)
+    }
+
+    /// On a selection in the app's color, that color can't be seen: there it is the name's.
+    private var color: AnyShapeStyle {
+        if backgroundProminence == .increased { return AnyShapeStyle(.primary) }
+        return appearsActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary)
     }
 }
 

@@ -44,6 +44,41 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         }
     }
 
+    /// The pane picked in the sidebar has its symbol to be seen on the color of the selection. macOS
+    /// draws a row with a number in it another way than one without.
+    @MainActor func testShowsTheSymbolOfThePickedPane() throws {
+        for look in ["light", "dark"] {
+            app.launchEnvironment["GIT_REFLECTOR_APPEARANCE"] = look
+            app.launch()
+            XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+            for pane in ["Prompts", "Metrics"] {
+                open(pane)
+                // The selection takes its color.
+                sleep(1)
+                let contrast = try contrastOfSymbol(of: app.outlines.staticTexts[pane])
+                XCTAssertGreaterThan(contrast, 0.2, "no symbol to be seen for \(pane) in \(look)")
+            }
+            app.terminate()
+        }
+    }
+
+    /// How far apart the lightest and the darkest are where a row of the sidebar has its symbol.
+    @MainActor private func contrastOfSymbol(of row: XCUIElement) throws -> CGFloat {
+        let shot = XCUIScreen.main.screenshot().image
+        let whole = try XCTUnwrap(shot.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let scale = CGFloat(whole.width) / (try XCTUnwrap(NSScreen.main)).frame.width
+        // What macOS says is the name's place starts with the symbol.
+        let symbol = CGRect(x: row.frame.minX, y: row.frame.midY - 8, width: 20, height: 16)
+        let part = symbol.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        let picture = NSBitmapImageRep(cgImage: try XCTUnwrap(whole.cropping(to: part)))
+        let levels = (0..<picture.pixelsWide).flatMap { x in
+            (0..<picture.pixelsHigh).compactMap { y in
+                picture.colorAt(x: x, y: y)?.usingColorSpace(.genericGray)?.whiteComponent
+            }
+        }
+        return try XCTUnwrap(levels.max()) - XCTUnwrap(levels.min())
+    }
+
     /// The list changes under an open popover, as it does with clients that try again and again:
     /// the popover stays, with what was typed in it.
     @MainActor func testKeepsAPopoverOpenWhileTheListChanges() {
