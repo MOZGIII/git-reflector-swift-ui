@@ -44,6 +44,37 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         }
     }
 
+    /// No pane makes the window taller than the user has it.
+    @MainActor func testKeepsTheSizeOfTheWindowInEveryPane() {
+        UserDefaults.standard.removePersistentDomain(forName: Self.appIdentifier)
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        let window = app.windows.firstMatch
+        let size = window.frame.size
+        XCTAssertEqual(size.height, 580, accuracy: 1)
+        let panes = [
+            "Prompts", "Unknown Keys", "Access Refusals", "Metrics", "Identities", "Access Rules", "Rewrites",
+            "Upstreams", "Service", "Activity",
+        ]
+        for pane in panes {
+            open(pane)
+            // The window would grow a moment after the pane is there.
+            usleep(500_000)
+            XCTAssertEqual(window.frame.size, size, "the window changed its size for \(pane)")
+        }
+        // Nor does one with nothing in it, or the lack of a reflector.
+        reflector.restart(with: MockReflector.state())
+        for pane in ["Prompts", "Access Refusals", "Activity"] {
+            open(pane)
+            usleep(500_000)
+            XCTAssertEqual(window.frame.size, size, "the window changed its size for an empty \(pane)")
+        }
+        reflector.stop()
+        XCTAssertTrue(app.staticTexts["No reflector"].waitForExistence(timeout: 10))
+        usleep(500_000)
+        XCTAssertEqual(window.frame.size, size, "the window changed its size with no reflector")
+    }
+
     /// The pane picked in the sidebar has its symbol to be seen on the color of the selection. macOS
     /// draws a row with a number in it another way than one without.
     @MainActor func testShowsTheSymbolOfThePickedPane() throws {

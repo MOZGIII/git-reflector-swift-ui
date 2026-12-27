@@ -483,10 +483,12 @@ struct PaneScaffold<Content: View>: View {
                 ContentUnavailableView(emptyTitle, systemImage: emptySymbol, description: Text(emptyText))
             } else if let note {
                 VStack(alignment: .leading, spacing: 0) {
+                    // It goes before the content, and so has room for all its lines. With a fixed
+                    // size it would have the window be as tall as it is in the narrowest pane.
                     Text(note)
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                     content
