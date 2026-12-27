@@ -26,7 +26,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         // test changes in the app is kept though, so tearDown puts back what was there.
         app.launchArguments = [
             "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>", "-notifiesOfPrompts", "<false/>",
-            "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>", "-connectsOverSSH", "<false/>",
+            "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]
     }
@@ -965,7 +965,8 @@ nonisolated final class GitReflectorUITests: XCTestCase {
     @MainActor func testTakesNoAnswerFromALinkThatIsntItsOwn() throws {
         try launchShowingLiveActivities()
         XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
-        NSWorkspace.shared.open(URL(string: "git-reflector-swift-ui://answer?prompt=p1&answer=allow&token=guessed")!)
+        NSWorkspace.shared.open(
+            URL(string: "git-reflector-swift-ui://answer?prompt=main/p1&answer=allow&token=guessed")!)
         XCTAssertEqual(reflector.requests.filter { $0.contains("answer") }, [])
         XCTAssertTrue(liveActivity.exists)
     }
@@ -1043,7 +1044,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         wait("the app to follow the first reflector") { self.reflector.followerCount == 1 }
         XCTAssertEqual(other.followerCount, 0)
 
-        openSettings("Connection")
+        openSettings("Reflectors")
         let field = app.textFields["Control socket"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, reflector.socketPath)
@@ -1089,7 +1090,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
 
         app.launch()
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
-        openSettings("Connection")
+        openSettings("Reflectors")
         let field = app.textFields["Control socket"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         app.buttons["Use Default"].click()
@@ -1108,9 +1109,15 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         defer { other.stop() }
         other.startTransfer(identity: "dev-box", repository: "git@example.com:other/reflector")
 
+        // Named on the command line, a reflector is for that run alone. Here it is set up, the way
+        // the version that knew of one reflector kept it.
+        app.launchArguments.removeFirst(2)
+        XCTAssertFalse(app.launchArguments.contains("-socketPath"))
+        UserDefaults.standard.setPersistentDomain(["socketPath": reflector.socketPath], forName: Self.appIdentifier)
+
         app.launch()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
-        openSettings("Connection")
+        openSettings("Reflectors")
         let field = app.textFields["Control socket"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.click()
@@ -1118,19 +1125,18 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         field.typeText(other.socketPath + "\n")
         XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 10))
 
-        // Started again with no socket named, the app goes to the one it was last given.
+        // Started again, the app goes to the one it was last given.
         app.terminate()
-        app.launchArguments.removeFirst(2)
-        XCTAssertFalse(app.launchArguments.contains("-socketPath"))
         app.launch()
         XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 10))
         wait("the app to follow the reflector it was given") { other.followerCount == 1 }
         XCTAssertEqual(reflector.followerCount, 0)
     }
 
-    /// A reflector behind an ssh server: the way there and back, and what goes with it. The server
-    /// is one of the test's own on this Mac, and the user's ssh setup has no part in it.
-    @MainActor func testManagesAReflectorOverSSH() throws {
+    /// Two reflectors at once, the second behind an ssh server: both followed, the prompts of
+    /// both to answer, and each answer to the one that asked. The server is one of the test's own
+    /// on this Mac, and the user's ssh setup has no part in it.
+    @MainActor func testManagesTwoReflectorsAtOnceOneOverSSH() throws {
         let server = try MockSSHServer()
         try server.start()
         defer { server.stop() }
@@ -1145,47 +1151,67 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         try server.trust(hostKey: nil)
 
         app.launchEnvironment["GIT_REFLECTOR_SSH_CONFIG"] = server.configFile.path
+        app.launchArguments += ["-showsPromptPanel", "<true/>"]
         app.launch()
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
+        XCTAssertFalse(app.outlines.staticTexts["Reflectors"].exists)
 
-        openSettings("Connection")
-        let place = app.popUpButtons.matching(NSPredicate(format: "value == %@", "On this Mac")).firstMatch
-        XCTAssertTrue(place.waitForExistence(timeout: 5))
-        place.click()
-        app.menuItems["On another machine, over SSH"].click()
-        // The choice alone goes nowhere: there is no saying where to yet.
+        openSettings("Reflectors")
+        let add = app.buttons["Add Reflector…"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        add.click()
+        // There is no saying where to yet.
         XCTAssertFalse(app.buttons["Connect"].isEnabled)
-        XCTAssertEqual(server.connectionCount, 0)
         let destination = app.textFields["SSH destination"]
         destination.click()
         destination.typeText(MockSSHServer.host)
         app.buttons["Connect"].click()
+        app.typeKey("w", modifierFlags: .command)
 
+        // The window goes on showing the first, and the second is there to pick.
+        let second = app.outlines.buttons.matching(NSPredicate(format: "label CONTAINS %@", "mock-host")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
+        second.click()
         let refusal = app.staticTexts.matching(
             NSPredicate(format: "value BEGINSWITH %@", "ssh doesn't know mock-host yet.")
         ).firstMatch
         XCTAssertTrue(refusal.waitForExistence(timeout: 10))
-        // The reflector on this Mac isn't shown in its place.
         XCTAssertFalse(app.staticTexts["git@github.com:myorg/backend"].exists)
 
         try server.trust(hostKey: "host")
         XCTAssertTrue(app.staticTexts["Connected to mock-host"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.outlines.staticTexts["Service"].exists)
-        wait("the app to leave the reflector on this Mac") {
-            self.reflector.followerCount == 0 && other.followerCount == 1
-        }
         XCTAssertEqual(server.connectionCount, 1)
-
-        // And back.
-        let there = app.popUpButtons.matching(NSPredicate(format: "value BEGINSWITH %@", "On another")).firstMatch
-        there.click()
-        app.menuItems["On this Mac"].click()
-        app.buttons["Connect"].click()
-        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
-        wait("ssh to log out") { server.connectionCount == 0 }
+        XCTAssertEqual(reflector.followerCount, 1)
+        XCTAssertEqual(other.followerCount, 1)
         XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
+
+        // A prompt of each. The panel has both, whichever the window shows, and says whose they are.
+        let theirs = other.openPrompt(identity: "ci-runner", repository: "git@example.com:other/asks")
+        let panel = app.windows["prompts-panel"].exists ? app.windows["prompts-panel"] : app.dialogs["prompts-panel"]
+        XCTAssertTrue(panel.staticTexts["git@example.com:other/asks"].waitForExistence(timeout: 5))
+        XCTAssertTrue(panel.staticTexts["mock-host"].exists)
+        let first = panel.staticTexts["git@example.com:other/asks"].frame.midY
+        let allow = panel.buttons.matching(identifier: "Allow").allElementsBoundByIndex
+            .min { abs($0.frame.midY - first) < abs($1.frame.midY - first) }
+        try XCTUnwrap(allow).click()
+        wait("the answer to reach the one that asked") {
+            other.requests.contains(#"POST /prompts/\#(theirs) {"answer":"allow"}"#)
+        }
+        XCTAssertFalse(reflector.requests.contains { $0.contains("answer") })
+
+        // One that is removed is left at once, and the other stays as it was.
+        openSettings("Reflectors")
+        XCTAssertTrue(app.buttons["Remove…"].waitForExistence(timeout: 5))
+        app.buttons["Remove…"].click()
+        let confirm = app.sheets.buttons["Remove"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.click()
+        wait("ssh to log out") { server.connectionCount == 0 }
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reflector.followerCount, 1)
+        XCTAssertFalse(app.outlines.staticTexts["Reflectors"].exists)
     }
 
     // MARK: - Whether the reflector is there

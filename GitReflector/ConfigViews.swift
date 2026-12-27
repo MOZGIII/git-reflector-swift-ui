@@ -9,6 +9,7 @@ import UniformTypeIdentifiers
 /// The configuration file the settings are read from, with a way to get to it.
 struct ConfigFileBar: View {
     @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     var settings: ReflectorSettings
 
     var body: some View {
@@ -16,13 +17,13 @@ struct ConfigFileBar: View {
             HStack {
                 Image(systemName: "doc.text")
                 // On another machine, the file is named as scp names it.
-                Text(model.remote.map { "\($0.destination):\(settings.configFile)" } ?? settings.configFile)
+                Text(reflector.remote.map { "\($0.destination):\(settings.configFile)" } ?? settings.configFile)
                     .font(.callout.monospaced())
                     .lineLimit(1)
                     .truncationMode(.head)
                     .textSelection(.enabled)
                 Spacer()
-                if model.remote == nil {
+                if reflector.remote == nil {
                     Button("Open in Editor") { model.openInEditor(settings.configFile) }
                         .help("Which editor is in Settings")
                     Button("Show in Finder") {

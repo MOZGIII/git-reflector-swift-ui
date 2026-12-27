@@ -133,11 +133,17 @@ struct PromptActivityView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             // A line of its own: beside the buttons there is no room for an address.
-            Text("From \(attributes.peer)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Group {
+                if let reflector = attributes.reflector {
+                    Text("\(reflector) · From \(attributes.peer)")
+                } else {
+                    Text("From \(attributes.peer)")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     Text("Refused in")

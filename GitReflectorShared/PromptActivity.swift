@@ -10,13 +10,15 @@ nonisolated struct PromptActivityAttributes: ActivityAttributes {
         var expiresAt: Date
     }
 
-    /// The reflector's name for the prompt, which an answer names.
+    /// The app's name for the prompt, which an answer names.
     var prompt: String
     var identity: String
     /// "fetch" or "push".
     var verb: String
     var repository: String
     var peer: String
+    /// The name of the reflector it is of, where there is more than one.
+    var reflector: String?
     /// What an answer has to carry for the app to take it. See `PromptActivityLink`.
     var token: String
 }

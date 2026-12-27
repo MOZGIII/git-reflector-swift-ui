@@ -2,7 +2,7 @@
 
 A native macOS app for [git-reflector](https://github.com/MOZGIII/git-reflector), written in
 SwiftUI. It talks to a running reflector through its control API, on the control socket: of this
-Mac, or of another machine over SSH.
+Mac, or of another machine over SSH. Or to several reflectors at once.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Docs/hero-dark.png">
@@ -25,6 +25,9 @@ Mac, or of another machine over SSH.
   access refusal is kept, as a notification, in the panel over other windows, or as a Live
   Activity that goes by itself after a time you choose. Each of the two has its own tab of
   switches in Settings. From any of them one click shows it in the app.
+- **Several reflectors:** connected all at the same time, each with its own panes in the
+  window. The menu bar, the notifications, the panel and the Live Activities are of all of
+  them, and say which reflector it is.
 - **Metrics:** what the reflector counted since it started, laid out to be taken in at a
   glance: requests by decision, service and identity, connections, logins, upstream failures,
   bytes relayed, how long things take. Or all of its metrics as they are, each series written
@@ -125,12 +128,24 @@ afterwards, and put back as it was if git-reflector won't take it. Only a TOML c
 changed this way; one in JSON or YAML is left for you. The reflector reads the setting when it
 starts, so it takes a restart, or an install, to be there.
 
+### Several reflectors
+
+Settings, under Reflectors, list the reflectors the app connects to. "Add Reflector…" adds one,
+on this Mac or on another machine, with a name if you want to call it something. The app is
+connected to all of them at once and answers the prompts of each: an answer goes to the
+reflector that asked, wherever you give it. With more than one, the sidebar has them at its top,
+and the panes show the one picked there. What tells you of prompts, keys and refusals says which
+reflector it is of, and the switches for that in Settings hold for all of them.
+
+Service is about this Mac alone: the reflector at the default control socket, or else the first
+on this Mac.
+
 ### A reflector on another machine
 
-In Settings, under Connection, pick "On another machine, over SSH" and give the destination as
-you would give it to `ssh`: `user@host`, or a `Host` of your `~/.ssh/config`. The app then runs
-the `ssh` of macOS and forwards the control socket over it, so your ssh configuration, keys,
-agent and known hosts all count. The control socket is looked for where git-reflector puts it,
+In Settings, under Reflectors, pick "On another machine, over SSH" for one and give the
+destination as you would give it to `ssh`: `user@host`, or a `Host` of your `~/.ssh/config`. The
+app then runs the `ssh` of macOS and forwards the control socket over it, so your ssh
+configuration, keys, agent and known hosts all count. The control socket is looked for where git-reflector puts it,
 unless you name another.
 
 - Log in as the user the reflector runs as. It takes nobody else on its control socket.
@@ -142,8 +157,8 @@ unless you name another.
 - The other machine is one with a Unix shell. On Windows the control socket is a named pipe,
   which ssh doesn't forward.
 
-It is one reflector at a time, this Mac's or the other. The service and the configuration file
-of a remote one are out of the app's reach: Service isn't there, nor is "Open in Editor", and
+The service and the configuration file of a remote reflector are out of the app's reach: there
+is no "Open in Editor", no Service unless there is a reflector on this Mac too, and
 the `git-reflector` commands the app offers to copy are to be run on that machine.
 When the connection drops the app logs in again, less and less often, up to once a minute.
 ssh ends with the app.
@@ -162,6 +177,9 @@ Then set that path in the app's Settings, or start the app with it:
 ```bash
 "build/Build/Products/Debug/Git Reflector.app/Contents/MacOS/Git Reflector" -socketPath /tmp/git-reflector-mock.sock
 ```
+
+A socket named like that is for that run alone: the app connects to it and to none of the
+reflectors in Settings, and keeps no change made to them there.
 
 With `--still` the mock has one transfer, one prompt and one unknown key, and nothing happens
 until the app asks for it. A path after the options puts the socket elsewhere.

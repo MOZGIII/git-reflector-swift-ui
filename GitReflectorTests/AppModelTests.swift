@@ -278,7 +278,7 @@ import Testing
     @Test func startsFromTheDefaults() {
         let harness = Harness()
         let model = AppModel(defaults: harness.defaults, environment: harness.environment, connects: false)
-        #expect(model.socketPath == ControlClient.defaultSocketPath)
+        #expect(model.selected.socketPath == ControlClient.defaultSocketPath)
         #expect(model.answersPrompts)
         #expect(model.notifiesOfPrompts)
         #expect(model.editorKind == .system)
@@ -289,7 +289,7 @@ import Testing
     @Test func keepsWhatIsSet() {
         let harness = Harness()
         let model = AppModel(defaults: harness.defaults, environment: harness.environment, connects: false)
-        model.socketPath = "/tmp/other.sock"
+        model.move(to: .here(socketPath: "/tmp/other.sock"))
         model.answersPrompts = false
         model.notifiesOfPrompts = false
         model.editorApp = "/Applications/Some Editor.app"
@@ -297,7 +297,7 @@ import Testing
         model.editorKind = .command
 
         let again = AppModel(defaults: harness.defaults, environment: harness.environment, connects: false)
-        #expect(again.socketPath == "/tmp/other.sock")
+        #expect(again.selected.socketPath == "/tmp/other.sock")
         #expect(!again.answersPrompts)
         #expect(!again.notifiesOfPrompts)
         #expect(again.editorKind == .command)
@@ -308,7 +308,7 @@ import Testing
     @Test func connectsAgainWhenTheSocketChanges() async throws {
         let harness = Harness()
         let model = try await harness.connectedModel()
-        model.socketPath = "/tmp/other.sock"
+        model.move(to: .here(socketPath: "/tmp/other.sock"))
 
         try await eventually { harness.reflector.streams.count == 2 }
         #expect(harness.paths.value.last == "/tmp/other.sock")

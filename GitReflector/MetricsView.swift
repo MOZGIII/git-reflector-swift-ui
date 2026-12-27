@@ -113,7 +113,7 @@ struct MetricsView: View {
         case overview, all
     }
 
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     @State private var mode: Mode
     @State private var search = ""
 
@@ -126,7 +126,7 @@ struct MetricsView: View {
 
     var body: some View {
         Group {
-            if let metrics = model.metrics, let counts = model.counts {
+            if let metrics = reflector.metrics, let counts = reflector.counts {
                 if mode == .all, !metrics.samples.isEmpty {
                     // The search is the table's: the overview has nothing to look through.
                     AllMetrics(metrics: metrics, search: search)
@@ -138,7 +138,7 @@ struct MetricsView: View {
                 } else {
                     MetricsOverview(counts: counts)
                 }
-            } else if let failure = model.metricsFailure {
+            } else if let failure = reflector.metricsFailure {
                 ContentUnavailableView(
                     "No metrics", systemImage: "chart.bar", description: Text(verbatim: failure))
             } else {
@@ -159,9 +159,9 @@ struct MetricsView: View {
             }
         }
         // For as long as the pane shows, and anew for each reflector the app comes to.
-        .task(id: model.isConnected) {
+        .task(id: reflector.isConnected) {
             while !Task.isCancelled {
-                await model.refreshMetrics()
+                await reflector.refreshMetrics()
                 try? await Task.sleep(for: Self.interval)
             }
         }

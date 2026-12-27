@@ -32,11 +32,11 @@ struct PromptPanelView: View {
     static let width: CGFloat = 400
 
     var body: some View {
-        let prompts = model.promptsShowInPanel ? model.prompts : []
+        let prompts = model.promptsShowInPanel ? model.waitingPrompts : []
         let notices = model.panelNotices
         VStack(alignment: .leading, spacing: 10) {
             ForEach(prompts.prefix(Self.limit)) { prompt in
-                PromptPanelRow(id: prompt.id, prompt: prompt.value)
+                PromptPanelRow(waiting: prompt)
             }
             if prompts.count > Self.limit {
                 Text("and \(prompts.count - Self.limit) more, in the app")
@@ -62,10 +62,10 @@ struct PromptPanelView: View {
 
 struct PromptPanelRow: View {
     @Environment(AppModel.self) private var model
-    var id: String
-    var prompt: Prompt
+    var waiting: AppModel.WaitingPrompt
 
     var body: some View {
+        let prompt = waiting.prompt.value
         HStack(spacing: 10) {
             Image(systemName: prompt.service.symbol)
                 .font(.title2)
@@ -77,6 +77,12 @@ struct PromptPanelRow: View {
                     .font(.callout.monospaced())
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if let label = model.label(of: waiting.reflector) {
+                    Text(label)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 HStack(spacing: 4) {
                     Text("From \(prompt.peer) · refused in")
                     Text(timerInterval: Date.now...max(Date.now, prompt.expiresAt.asDate))
@@ -88,13 +94,13 @@ struct PromptPanelRow: View {
             Spacer(minLength: 8)
             VStack(spacing: 6) {
                 Button {
-                    model.answer(prompt: id, .allow)
+                    waiting.answer(.allow)
                 } label: {
                     Text("Allow").frame(width: 48)
                 }
                 .buttonStyle(.borderedProminent)
                 Button(role: .destructive) {
-                    model.answer(prompt: id, .deny)
+                    waiting.answer(.deny)
                 } label: {
                     Text("Deny").frame(width: 48)
                 }
@@ -194,7 +200,7 @@ final class PromptPanelController {
     private func follow() {
         withObservationTracking {
             update(
-                wanted: model.promptPanelIsWanted, count: model.prompts.count + model.panelNotices.count,
+                wanted: model.promptPanelIsWanted, count: model.waitingPrompts.count + model.panelNotices.count,
                 place: model.promptPanelPlace)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }

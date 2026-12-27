@@ -4,32 +4,32 @@ import SwiftUI
 // MARK: - Activity
 
 struct ActivityView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
 
     var body: some View {
         PaneScaffold(
             title: "Activity",
-            isEmpty: model.transfers.isEmpty && model.recent.isEmpty,
+            isEmpty: reflector.transfers.isEmpty && reflector.recent.isEmpty,
             emptyTitle: "Nothing in progress",
             emptySymbol: "arrow.left.arrow.right",
             emptyText: "Fetches and pushes show up here while the reflector relays them."
         ) {
             List {
-                if !model.transfers.isEmpty {
+                if !reflector.transfers.isEmpty {
                     Section("In progress") {
-                        ForEach(model.transfers) { transfer in
+                        ForEach(reflector.transfers) { transfer in
                             TransferRow(transfer: transfer.value) {
                                 Button("Terminate", role: .destructive) {
-                                    model.terminate(transfer: transfer.id)
+                                    reflector.terminate(transfer: transfer.id)
                                 }
                                 .help("Cut this transfer off")
                             }
                         }
                     }
                 }
-                if !model.recent.isEmpty {
+                if !reflector.recent.isEmpty {
                     Section("Ended since the app started") {
-                        ForEach(model.recent) { ended in
+                        ForEach(reflector.recent) { ended in
                             TransferRow(
                                 transfer: ended.transfer, relayed: ended.relayed, ending: ended.ending
                             ) {
@@ -94,11 +94,12 @@ struct TransferRow<Trailing: View>: View {
 
 struct PromptsView: View {
     @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
 
     var body: some View {
         PaneScaffold(
             title: "Prompts",
-            isEmpty: model.prompts.isEmpty,
+            isEmpty: reflector.prompts.isEmpty,
             emptyTitle: "Nothing to confirm",
             emptySymbol: "hand.raised",
             emptyText: model.answersPrompts
@@ -107,7 +108,7 @@ struct PromptsView: View {
             note:
                 "Requests waiting for you to allow or deny them, because their rule asks for confirmation."
         ) {
-            List(model.prompts) { prompt in
+            List(reflector.prompts) { prompt in
                 PromptRow(id: prompt.id, prompt: prompt.value)
             }
         }
@@ -136,7 +137,7 @@ struct PromptsView: View {
 }
 
 struct PromptRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     var id: String
     var prompt: Prompt
 
@@ -161,8 +162,8 @@ struct PromptRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Deny", role: .destructive) { model.answer(prompt: id, .deny) }
-            Button("Allow") { model.answer(prompt: id, .allow) }
+            Button("Deny", role: .destructive) { reflector.answer(prompt: id, .deny) }
+            Button("Allow") { reflector.answer(prompt: id, .allow) }
                 .buttonStyle(.borderedProminent)
         }
         .padding(.vertical, 4)
@@ -172,29 +173,29 @@ struct PromptRow: View {
 // MARK: - Unknown keys
 
 struct UnknownKeysView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     var identities: [String]
 
     var body: some View {
         PaneScaffold(
             title: "Unknown Keys",
-            isEmpty: model.unknownKeys.isEmpty,
+            isEmpty: reflector.unknownKeys.isEmpty,
             emptyTitle: "No unknown keys",
             emptySymbol: "key",
             emptyText: "Keys that clients offer and that belong to no identity are kept here, the last 32 of them."
         ) {
-            List(model.unknownKeys) { key in
+            List(reflector.unknownKeys) { key in
                 UnknownKeyRow(id: key.id, key: key.value, identities: identities)
             }
             // A row that comes to a list already on screen is drawn a line high, the rest of
             // it cut off. With a new set of rows the list is made again, and measures them.
-            .id(model.unknownKeys.map(\.id))
+            .id(reflector.unknownKeys.map(\.id))
         }
     }
 }
 
 struct UnknownKeyRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     var id: String
     var key: UnknownKey
     var identities: [String]
@@ -230,7 +231,7 @@ struct UnknownKeyRow: View {
                 Button("Copy Public Key") { Pasteboard.copy(key.key) }
                 Button("Copy Fingerprint") { Pasteboard.copy(key.fingerprint) }
                 Divider()
-                Button("Forget", role: .destructive) { model.forget(unknownKey: id) }
+                Button("Forget", role: .destructive) { reflector.forget(unknownKey: id) }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

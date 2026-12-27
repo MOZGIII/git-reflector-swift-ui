@@ -44,10 +44,12 @@ nonisolated struct Notice: Hashable, Sendable {
     var body: String
     /// The picture that goes with it where there is room for one.
     var symbol = "bell"
+    /// The reflector it is of, where there is more than one. The body says it too.
+    var reflector: String?
 
     /// The name of an unknown key's notification, and of a refused request's. The reflector
     /// names its prompts, keys and refusals each in their own way, and a notification has
-    /// one name among them all.
+    /// one name among them all. `Reflector.name(of:)` makes it one among all reflectors.
     static func name(ofUnknownKey id: String) -> String { "key/" + id }
     static func name(ofRefusal id: String) -> String { "refusal/" + id }
 }
@@ -57,7 +59,8 @@ nonisolated protocol PromptNotifying: Sendable {
     /// Has macOS ask the user, if it hasn't yet, and says when there is an answer to read.
     func requestAuthorization(then done: @escaping @Sendable () -> Void)
     func permission() async -> NotificationPermission
-    func post(id: String, prompt: Prompt, offering actions: PromptActions)
+    /// - Parameter reflector: the name of the reflector it is of, where there is more than one.
+    func post(id: String, prompt: Prompt, of reflector: String?, offering actions: PromptActions)
     /// Shows a notification with nothing to answer. A click on it opens the app.
     func post(id: String, notice: Notice)
     /// Takes a prompt's notification away once the prompt is closed.
@@ -167,9 +170,10 @@ nonisolated final class PromptNotifier: NSObject, PromptNotifying, UNUserNotific
         await center.permission()
     }
 
-    func post(id: String, prompt: Prompt, offering actions: PromptActions) {
+    func post(id: String, prompt: Prompt, of reflector: String?, offering actions: PromptActions) {
         center.deliver(
-            UNNotificationRequest(identifier: id, content: Self.content(for: prompt, offering: actions), trigger: nil),
+            UNNotificationRequest(
+                identifier: id, content: Self.content(for: prompt, of: reflector, offering: actions), trigger: nil),
             onFailure: onFailure)
     }
 
@@ -191,6 +195,7 @@ nonisolated final class PromptNotifier: NSObject, PromptNotifying, UNUserNotific
         content.subtitle = notice.subtitle
         content.body = notice.body
         content.categoryIdentifier = categoryOfNotices
+        content.threadIdentifier = notice.reflector ?? ""
         content.sound = .default
         return content
     }
@@ -200,11 +205,16 @@ nonisolated final class PromptNotifier: NSObject, PromptNotifying, UNUserNotific
     }
 
     /// What a prompt's notification says.
-    static func content(for prompt: Prompt, offering actions: PromptActions = .allowAndDeny) -> UNNotificationContent {
+    static func content(
+        for prompt: Prompt, of reflector: String? = nil, offering actions: PromptActions = .allowAndDeny
+    ) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = String(localized: "\(prompt.identity) wants to \(prompt.service.verb)")
         content.subtitle = prompt.repository
-        content.body = String(localized: "From \(prompt.peer)")
+        let from = String(localized: "From \(prompt.peer)")
+        content.body = reflector.map { "\($0) · \(from)" } ?? from
+        // Notification Center stacks those of one reflector together.
+        content.threadIdentifier = reflector ?? ""
         content.categoryIdentifier = actions == .allowOnly ? categoryToAllowOnly : category
         content.sound = .default
         content.interruptionLevel = .timeSensitive

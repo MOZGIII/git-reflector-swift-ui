@@ -4,42 +4,21 @@ import Observation
 import ReflectorKit
 import os
 
-/// Something the state keeps under a name.
-struct Named<Value>: Identifiable {
-    let id: String
-    let value: Value
-}
-
-/// A transfer that is over, kept for the list of recent ones. The reflector's state has only
-/// those in progress, so these are what this app saw end while it ran.
-struct EndedTransfer: Identifiable {
-    let id: String
-    let transfer: Transfer
-    let relayed: RelayedBytes
-    let ending: Ending
-    let endedAt: Date
-}
-
+/// What the app has of its own: the reflectors it is connected to, what the user is told of and
+/// how, the service of this Mac, and the settings.
 @Observable
 final class AppModel {
-    enum Connection: Equatable {
-        case connecting
-        case connected
-        case disconnected(reason: String)
-    }
+    /// The reflectors the user has set up, in their order. There is always one at least.
+    private(set) var reflectors: [Reflector] = []
 
-    private(set) var connection = Connection.connecting
-    /// Why the last try to connect came to nothing, until one works or the user asks for another.
-    private(set) var lastFailure: String?
-    /// The reflector's state, while connected.
-    private(set) var live: LiveState?
-    private(set) var recent: [EndedTransfer] = []
-    /// What went wrong with the last thing asked of the reflector, for an alert.
+    /// The reflector the main window shows.
+    var selectedID: Reflector.ID {
+        didSet { if selectedID != oldValue, keepsReflectors { defaults.set(selectedID, forKey: Keys.selected) } }
+    }
+    var selected: Reflector { reflectors.first { $0.id == selectedID } ?? reflectors[0] }
+
+    /// What went wrong with the last thing asked of a reflector, for an alert.
     var actionError: String?
-    /// What the reflector counted, as of when it was last asked, and why it couldn't be asked.
-    private(set) var counts: ReflectorCounts?
-    private(set) var metrics: Metrics?
-    private(set) var metricsFailure: String?
     /// The reflector as a service of this user, as of when it was last looked at: `nil` until
     /// then.
     private(set) var service: ServiceState?
@@ -79,42 +58,13 @@ final class AppModel {
     /// Why the last notification of a prompt couldn't be shown, until one can be.
     private(set) var notificationFailure: String?
 
-    var socketPath: String {
-        didSet {
-            guard socketPath != oldValue else { return }
-            defaults.set(socketPath, forKey: Keys.socketPath)
-            start()
-        }
-    }
-
-    /// The reflector on another machine that the app talks to over ssh, or `nil` for one on this
-    /// Mac, at `socketPath`.
-    var remote: RemoteReflector? {
-        didSet {
-            guard remote != oldValue else { return }
-            defaults.set(remote != nil, forKey: Keys.connectsOverSSH)
-            // Kept when the app goes back to this Mac, for the next time.
-            if let remote {
-                lastRemote = remote
-                defaults.set(remote.destination, forKey: Keys.sshDestination)
-                defaults.set(remote.socketPath, forKey: Keys.remoteSocketPath)
-            }
-            start()
-        }
-    }
-    /// The remote reflector last connected to, for Settings to offer.
-    private(set) var lastRemote: RemoteReflector
-
-    /// Where the reflector is, for the user: its socket's path, or the machine it is on.
-    var reflectorPlace: String { remote?.destination ?? socketPath }
-
-    /// Whether this app tells the reflector it answers prompts. With no such client, a request
+    /// Whether this app tells the reflectors it answers prompts. With no such client, a request
     /// that needs confirming is refused at once.
     var answersPrompts: Bool {
         didSet {
             guard answersPrompts != oldValue else { return }
             defaults.set(answersPrompts, forKey: Keys.answersPrompts)
-            start()
+            for reflector in reflectors { reflector.start() }
         }
     }
 
@@ -174,8 +124,11 @@ final class AppModel {
     /// An unknown key or a refused request the user was told of and hasn't looked at or put
     /// away yet. The panel and the Live Activities show these.
     struct PendingNotice: Identifiable, Hashable {
-        /// Its name among notifications: see `Notice.name(ofUnknownKey:)`.
+        /// Its name among notifications: see `Reflector.name(of:)` and
+        /// `Notice.name(ofUnknownKey:)`.
         var id: String
+        /// The reflector it is of.
+        var reflector: Reflector.ID
         var notice: Notice
         var kind: NoticeKind
         var pane: Pane { kind == .unknownKeys ? .unknownKeys : .refusals }
@@ -194,22 +147,24 @@ final class AppModel {
     /// notifications.
     func dismiss(notice id: String) {
         notices.removeAll { $0.id == id }
-        notifier?.withdraw(id: id)
-        activities?.end(id: id)
+        takeBack(id)
     }
 
-    /// Shows what a notice is about in the main window, and with that the notice is done.
+    /// Shows what a notification was about in the main window. For a notice that is all there is
+    /// to do, and it is done with then; a prompt goes on waiting for its answer.
     func show(notice id: String) {
-        if let pending = notices.first(where: { $0.id == id }) {
-            requestedPane = pending.pane
-        } else if id.hasPrefix(Notice.name(ofUnknownKey: "")) {
-            requestedPane = .unknownKeys
-        } else if id.hasPrefix(Notice.name(ofRefusal: "")) {
-            requestedPane = .refusals
-        } else {
-            return
-        }
-        dismiss(notice: id)
+        guard let (reflector, name) = find(id) else { return }
+        let pane: Pane =
+            if name.hasPrefix(Notice.name(ofUnknownKey: "")) {
+                .unknownKeys
+            } else if name.hasPrefix(Notice.name(ofRefusal: "")) {
+                .refusals
+            } else {
+                .prompts
+            }
+        selectedID = reflector.id
+        requestedPane = pane
+        if pane != .prompts { dismiss(notice: id) }
     }
 
     /// The user counts on a notification for a prompt, and macOS won't show one. Nothing else
@@ -241,7 +196,7 @@ final class AppModel {
                 checkLiveActivities()
                 // The prompts that wait already show too, not only those to come.
                 if answersPrompts {
-                    for prompt in prompts { showLiveActivity(of: prompt.id, prompt.value) }
+                    for prompt in waitingPrompts { showLiveActivity(of: prompt) }
                 }
             } else {
                 activities?.endAll()
@@ -269,7 +224,7 @@ final class AppModel {
         promptsShowInPanel || noticesShowInPanel
     }
 
-    var promptsShowInPanel: Bool { answersPrompts && showsPromptPanel && !prompts.isEmpty }
+    var promptsShowInPanel: Bool { answersPrompts && showsPromptPanel && !waitingPrompts.isEmpty }
     var noticesShowInPanel: Bool { !panelNotices.isEmpty }
 
     /// What "Open in Editor" opens a file with.
@@ -288,21 +243,23 @@ final class AppModel {
         didSet { defaults.set(editorCommand, forKey: Keys.editorCommand) }
     }
 
-    @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var generation = 0
-    /// The way to the remote reflector, while there is one.
-    @ObservationIgnored private var tunnel: (any ReflectorTunnel)?
     @ObservationIgnored private var notifier: (any PromptNotifying)?
     @ObservationIgnored private var activities: (any PromptActivityShowing)?
     /// What an answer from a Live Activity has to carry. It is made up anew with every start,
     /// so nothing else on the Mac can know it.
     @ObservationIgnored let activityToken = UUID().uuidString
-    /// How many times in a row the reflector's state didn't come.
-    @ObservationIgnored private var failures = 0
+    /// The names of what there may be a notification or a Live Activity of just now.
+    @ObservationIgnored private var told: Set<String> = []
+    /// Whether what the user changes about the reflectors is for the next start too. Not when
+    /// this one was told on the command line which reflector to go to.
+    @ObservationIgnored private let keepsReflectors: Bool
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let environment: Environment
 
     private enum Keys {
+        static let reflectors = "reflectors"
+        static let selected = "selectedReflector"
+        // How the one reflector was kept while there could be one only.
         static let socketPath = "socketPath"
         static let connectsOverSSH = "connectsOverSSH"
         static let sshDestination = "sshDestination"
@@ -388,28 +345,34 @@ final class AppModel {
         var loginItem = LoginItem.ofThisApp
     }
 
-    private static let recentLimit = 100
-
-    /// How long to wait before connecting again, by how many times in a row it has failed. The
-    /// first wait is short, for a reflector that restarts. The later ones are longer, and that
-    /// matters with socket activation: there a connection is what starts the reflector, so one
-    /// that can't start would be started over and over.
-    static let retryDelays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2), .seconds(4), .seconds(5)]
-
-    /// How long to wait before logging in over ssh again. Longer than for a socket: a server may
-    /// shut out whoever keeps failing to log in.
-    static let sshRetryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+    /// The reflectors as the settings have them.
+    private static func entries(in defaults: UserDefaults) -> [ReflectorEntry] {
+        // A socket named on the command line is the one to go to, whatever is set up.
+        let named = defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.socketPath]
+        if named == nil, let stored = defaults.array(forKey: Keys.reflectors) as? [[String: String]] {
+            var ids = Set<String>()
+            let entries = stored.compactMap(ReflectorEntry.init(stored:)).filter { ids.insert($0.id).inserted }
+            if !entries.isEmpty { return entries }
+        }
+        // Nothing set up yet, or set up by a version that knew of one reflector.
+        var place = ReflectorPlace.here(
+            socketPath: defaults.string(forKey: Keys.socketPath) ?? ControlClient.defaultSocketPath)
+        if named == nil, defaults.bool(forKey: Keys.connectsOverSSH),
+            let destination = defaults.string(forKey: Keys.sshDestination), !destination.isEmpty
+        {
+            place = .overSSH(
+                RemoteReflector(
+                    destination: destination, socketPath: defaults.string(forKey: Keys.remoteSocketPath) ?? ""))
+        }
+        return [ReflectorEntry(id: ReflectorEntry.firstID, place: place)]
+    }
 
     init(defaults: UserDefaults = .standard, environment: Environment = Environment(), connects: Bool = true) {
         self.defaults = defaults
         self.environment = environment
         loginItem = environment.loginItem.state()
-        socketPath = defaults.string(forKey: Keys.socketPath) ?? ControlClient.defaultSocketPath
-        let lastRemote = RemoteReflector(
-            destination: defaults.string(forKey: Keys.sshDestination) ?? "",
-            socketPath: defaults.string(forKey: Keys.remoteSocketPath) ?? "")
-        self.lastRemote = lastRemote
-        remote = defaults.bool(forKey: Keys.connectsOverSSH) && !lastRemote.destination.isEmpty ? lastRemote : nil
+        keepsReflectors = defaults.volatileDomain(forName: UserDefaults.argumentDomain)[Keys.socketPath] == nil
+        selectedID = defaults.string(forKey: Keys.selected) ?? ReflectorEntry.firstID
         answersPrompts = defaults.object(forKey: Keys.answersPrompts) as? Bool ?? true
         notifiesOfPrompts = defaults.object(forKey: Keys.notifiesOfPrompts) as? Bool ?? true
         notificationActions =
@@ -424,10 +387,11 @@ final class AppModel {
         editorKind = defaults.string(forKey: Keys.editorKind).flatMap(EditorKind.init) ?? .system
         editorApp = defaults.string(forKey: Keys.editorApp) ?? ""
         editorCommand = defaults.string(forKey: Keys.editorCommand) ?? ""
+        reflectors = Self.entries(in: defaults).map { Reflector($0, app: self, environment: environment) }
         guard connects else { return }
         notifier = environment.notifier(
             { [weak self] id, answer in
-                Task { @MainActor in self?.answer(prompt: id, answer) }
+                Task { @MainActor in self?.answer(id, answer) }
             },
             { [weak self] failure in
                 Log.telling.error("A notification couldn't be shown: \(failure, privacy: .public)")
@@ -453,7 +417,97 @@ final class AppModel {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [activities] _ in activities?.endAll() }
-        start()
+        // Whatever is left of an earlier run answers nothing any more.
+        notifier?.withdrawAll()
+        activities?.endAll()
+        for reflector in reflectors { reflector.start() }
+    }
+
+    // MARK: - The reflectors
+
+    /// A prompt that waits, whichever reflector it is of.
+    struct WaitingPrompt: Identifiable {
+        let reflector: Reflector
+        /// The reflector's name for it.
+        let prompt: Named<Prompt>
+        /// Its name among those of all reflectors.
+        var id: String { reflector.name(of: prompt.id) }
+
+        func answer(_ answer: PromptAnswer) { reflector.answer(prompt: prompt.id, answer) }
+    }
+
+    /// The prompts that wait at any reflector, in the order they were asked.
+    var waitingPrompts: [WaitingPrompt] {
+        reflectors.flatMap { reflector in
+            reflector.prompts.map { WaitingPrompt(reflector: reflector, prompt: $0) }
+        }
+        .sorted { ($0.prompt.value.askedAt, $0.id) < ($1.prompt.value.askedAt, $1.id) }
+    }
+
+    /// The reflector the service of this Mac runs, as far as the app can tell: the one at the
+    /// default socket, or else the first on this Mac.
+    var serviceReflector: Reflector? {
+        reflectors.first { $0.socketPath == ControlClient.defaultSocketPath }
+            ?? reflectors.first { $0.socketPath != nil }
+    }
+
+    /// The name to say a reflector by, where there is more than one it could be.
+    func label(of reflector: Reflector) -> String? {
+        reflectors.count > 1 ? reflector.title : nil
+    }
+
+    /// What is said of something, with the reflector it is of before it. It is first because
+    /// the end is what gets cut where there is little room.
+    func labelled(_ text: String, of reflector: Reflector) -> String {
+        label(of: reflector).map { "\($0) · \(text)" } ?? text
+    }
+
+    /// Whose a name is, and what that reflector knows it by.
+    private func find(_ name: String) -> (Reflector, String)? {
+        let parts = name.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 2, let reflector = reflectors.first(where: { $0.id == parts[0] }) else { return nil }
+        return (reflector, String(parts[1]))
+    }
+
+    private func answer(_ name: String, _ answer: PromptAnswer) {
+        guard let (reflector, prompt) = find(name) else { return }
+        reflector.answer(prompt: prompt, answer)
+    }
+
+    /// Adds a reflector and connects to it.
+    func add(_ entry: ReflectorEntry) {
+        let reflector = Reflector(entry, app: self, environment: environment)
+        reflectors.append(reflector)
+        storeReflectors()
+        reflector.start()
+    }
+
+    /// Changes what the user calls a reflector, or where it is.
+    func update(_ entry: ReflectorEntry) {
+        guard let reflector = reflectors.first(where: { $0.id == entry.id }) else { return }
+        reflector.update(entry)
+        storeReflectors()
+    }
+
+    /// Leaves a reflector for good. The last one stays: with none there would be nothing to show.
+    func remove(_ id: Reflector.ID) {
+        guard reflectors.count > 1, let index = reflectors.firstIndex(where: { $0.id == id }) else { return }
+        let reflector = reflectors[index]
+        reflector.disconnect()
+        takeBackAll(of: reflector)
+        reflectors.remove(at: index)
+        if selectedID == id { selectedID = reflectors[0].id }
+        storeReflectors()
+    }
+
+    private func storeReflectors() {
+        guard keepsReflectors else { return }
+        defaults.set(reflectors.map(\.entry.stored), forKey: Keys.reflectors)
+    }
+
+    /// Ends the connections for good, when the app quits.
+    func disconnect() {
+        for reflector in reflectors { reflector.disconnect() }
     }
 
     // MARK: - Starting at login
@@ -511,14 +565,14 @@ final class AppModel {
             return true
         }
         guard let answer = PromptActivityLink.answer(in: url), answer.token == activityToken,
-            prompts.contains(where: { $0.id == answer.prompt })
+            waitingPrompts.contains(where: { $0.id == answer.prompt })
         else {
             // Worth a line: it is either a prompt answered twice, or something trying its luck.
             Log.prompts.notice("A link that is no answer to a prompt that waits was left alone")
             return false
         }
         Log.prompts.info("Prompt \(answer.prompt, privacy: .public) is answered from its Live Activity")
-        self.answer(prompt: answer.prompt, answer.allows ? .allow : .deny)
+        self.answer(answer.prompt, answer.allows ? .allow : .deny)
         return true
     }
 
@@ -596,95 +650,6 @@ final class AppModel {
         }
     }
 
-    // MARK: - What the views show
-
-    var state: ReflectorState? { live?.state }
-
-    var transfers: [Named<Transfer>] {
-        named(state?.transfers) { ($0.startedAt, $0.repository) < ($1.startedAt, $1.repository) }
-    }
-
-    var prompts: [Named<Prompt>] {
-        named(state?.prompts) { $0.askedAt < $1.askedAt }
-    }
-
-    var unknownKeys: [Named<UnknownKey>] {
-        named(state?.unknownKeys) { $0.lastSeen > $1.lastSeen }
-    }
-
-    /// What the access rules refused, the latest first.
-    var accessRefusals: [Named<AccessRefusal>] {
-        named(state?.accessRefusals) { $0.lastSeen > $1.lastSeen }
-    }
-
-    var isConnected: Bool { connection == .connected }
-
-    /// What to ask of the reflector with. With a remote one that is through the tunnel, and never
-    /// the reflector on this Mac in its place.
-    private func client() throws -> any ControlAPI {
-        guard let remote else { return environment.client(socketPath) }
-        guard let tunnel, tunnel.isOpen else { throw TunnelFailure.ended(remote.destination, said: "") }
-        return environment.client(tunnel.socketPath)
-    }
-
-    private func named<Value>(
-        _ items: [String: Value]?, by areInOrder: (Value, Value) -> Bool
-    ) -> [Named<Value>] {
-        (items ?? [:])
-            .sorted { areInOrder($0.value, $1.value) || (!areInOrder($1.value, $0.value) && $0.key < $1.key) }
-            .map { Named(id: $0.key, value: $0.value) }
-    }
-
-    // MARK: - Acting on the reflector
-
-    func terminate(transfer id: String) {
-        perform("terminate transfer \(id)") { try await $0.terminateTransfer(id: id) }
-    }
-
-    func answer(prompt id: String, _ answer: PromptAnswer) {
-        perform("\(answer.rawValue) prompt \(id)") { try await $0.answerPrompt(id: id, answer) }
-    }
-
-    func forget(unknownKey id: String) {
-        perform("forget unknown key \(id)") { try await $0.forgetUnknownKey(id: id) }
-    }
-
-    func forget(accessRefusal id: String) {
-        perform("forget access refusal \(id)") { try await $0.forgetAccessRefusal(id: id) }
-    }
-
-    /// Asks the reflector what it counted. What it said before stays if it can't say now.
-    func refreshMetrics() async {
-        do {
-            let metrics = try await client().metrics()
-            // Only what changed: a pane that shows these is drawn anew when they are set.
-            if metrics != self.metrics {
-                self.metrics = metrics
-                counts = ReflectorCounts(metrics)
-            }
-            metricsFailure = nil
-        } catch {
-            metricsFailure = error.localizedDescription
-            Log.connection.error("No metrics: \(error.localizedDescription, privacy: .public)")
-        }
-    }
-
-    func reconnect() {
-        start()
-    }
-
-    /// Ends the connection for good, when the app quits.
-    func disconnect() {
-        generation += 1
-        task?.cancel()
-        closeTunnel()
-    }
-
-    private func closeTunnel() {
-        tunnel?.close()
-        tunnel = nil
-    }
-
     // MARK: - The service
 
     /// What was done to the service, for the pane to show.
@@ -701,8 +666,8 @@ final class AppModel {
         let chosenProgram = Self.path(serviceProgramChoice)
         let program: String? = if let chosenProgram { chosenProgram } else { await host.findProgram() }
         var configFile = Self.path(serviceConfigChoice).map(ServiceHost.configFile(at:))
-        // A remote reflector's is a file on another machine.
-        if configFile == nil, remote == nil, let running = self.state?.settings.configFile, !running.isEmpty {
+        // Never that of a remote reflector, which is a file on another machine.
+        if configFile == nil, let running = serviceReflector?.state?.settings.configFile, !running.isEmpty {
             configFile = running
         }
         if configFile == nil { configFile = state.agent?.configFile }
@@ -803,184 +768,50 @@ final class AppModel {
             await refreshService()
             isChangingService = false
             // The reflector is another one now, or gone: no waiting out the pause between tries.
-            reconnect()
+            serviceReflector?.start()
         }
     }
 
-    /// - Parameter name: what is done, for the log. It names things by the reflector's ids.
-    private func perform(_ name: String, _ action: @escaping @Sendable (any ControlAPI) async throws -> Void) {
-        // The reflector that is there now, whichever the app has gone to by the time this runs.
-        let client = Result { try client() }
-        Task {
-            do {
-                try await action(client.get())
-                Log.actions.notice("Done: \(name, privacy: .public)")
-            } catch {
-                Log.actions.error("Couldn't \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                actionError = error.localizedDescription
-            }
-        }
-    }
+    // MARK: - Telling the user
 
-    // MARK: - Keeping in step
-
-    private func start() {
-        // Whatever notifications there are, they are of prompts of a connection that is over.
-        notices.removeAll()
-        notifier?.withdrawAll()
-        activities?.endAll()
-        task?.cancel()
-        closeTunnel()
-        failures = 0
-        lastFailure = nil
-        generation += 1
-        let generation = generation
-        task = Task { await run(generation: generation) }
-    }
-
-    /// Follows the reflector's state for as long as this is the current run, connecting again
-    /// whenever the stream ends.
-    private func run(generation: Int) async {
-        while generation == self.generation {
-            connection = .connecting
-            Log.connection.info("Connecting to the reflector at \(self.reflectorPlace)")
-            var reason = String(localized: "The reflector closed the connection.")
-            do {
-                try await openTunnel(generation: generation)
-                let client = try client()
-                for try await message in client.stream(answersPrompts: answersPrompts) {
-                    guard generation == self.generation else { return }
-                    try handle(message, client: client)
-                }
-            } catch is LiveState.RevisionGap {
-                reason = String(localized: "Missed a change; asking for the state again.")
-            } catch {
-                reason = error.localizedDescription
-            }
-            guard generation == self.generation else { return }
-            // Over ssh, all the client sees is a socket that closed: ssh knows why.
-            if let trouble = tunnel?.takeTrouble() { reason = trouble }
-            for prompt in (state?.prompts ?? [:]).keys {
-                notifier?.withdraw(id: prompt)
-                activities?.end(id: prompt)
-            }
-            live = nil
-            Log.connection.error(
-                "Not connected, after \(self.failures) failures in a row: \(reason, privacy: .public)")
-            connection = .disconnected(reason: reason)
-            lastFailure = reason
-            // A tunnel that is still there is used again, and costs no login.
-            let logsIn = remote != nil && tunnel?.isOpen != true
-            let delays = logsIn ? Self.sshRetryDelays : Self.retryDelays
-            let delay = delays[min(failures, delays.count - 1)]
-            failures += 1
-            await environment.pause(delay)
-        }
-    }
-
-    /// Makes the way to a remote reflector, unless it is there already.
-    private func openTunnel(generation: Int) async throws {
-        guard let remote, tunnel?.isOpen != true else { return }
-        closeTunnel()
-        let opened = try await environment.openTunnel(remote)
-        guard generation == self.generation else {
-            opened.close()
-            throw CancellationError()
-        }
-        tunnel = opened
-    }
-
-    private func handle(_ message: Message, client: any ControlAPI) throws {
-        switch message {
-        case .snapshot(let snapshot):
-            if let live, live.instance != snapshot.instance { recent.removeAll() }
-            live = LiveState(snapshot)
-            Log.connection.notice(
-                "Connected: instance \(snapshot.instance, privacy: .public), \(snapshot.state.prompts.count) prompts, \(snapshot.state.transfers.count) transfers"
-            )
-            connection = .connected
-            failures = 0
-            lastFailure = nil
-            for (id, prompt) in snapshot.state.prompts where !prompt.seen {
-                received(prompt: id, prompt, client: client)
-            }
-
-        case .change(let change, let revision):
-            guard var updated = live else { return }
-            switch change {
-            case .transferEnded(let id, let relayed, let ending):
-                if let transfer = updated.state.transfers[id] {
-                    recent.insert(
-                        EndedTransfer(
-                            id: "\(updated.instance)/\(id)", transfer: transfer, relayed: relayed,
-                            ending: ending, endedAt: environment.now()),
-                        at: 0)
-                    if recent.count > Self.recentLimit { recent.removeLast() }
-                }
-            case .promptOpened(let id, let prompt):
-                received(prompt: id, prompt, client: client)
-            case .promptClosed(let id, let outcome):
-                Log.prompts.notice(
-                    "Prompt \(id, privacy: .public) closed: \(String(describing: outcome), privacy: .public)")
-                notifier?.withdraw(id: id)
-                activities?.end(id: id)
-            // Once for each: the same key offered again, or the same request refused again,
-            // is the one the user was already told of.
-            case .unknownKeySeen(let id, let key):
-                if updated.state.unknownKeys[id] == nil {
-                    tell(
-                        PendingNotice(
-                            id: Notice.name(ofUnknownKey: id), notice: Self.notice(of: key), kind: .unknownKeys),
-                        notifying: notifiesOfUnknownKeys)
-                }
-            case .unknownKeyForgotten(let id):
-                dismiss(notice: Notice.name(ofUnknownKey: id))
-            case .accessRefusalSeen(let id, let refusal):
-                if updated.state.accessRefusals[id] == nil {
-                    tell(
-                        PendingNotice(
-                            id: Notice.name(ofRefusal: id), notice: Self.notice(of: refusal), kind: .refusals),
-                        notifying: notifiesOfRefusals)
-                }
-            case .accessRefusalForgotten(let id):
-                dismiss(notice: Notice.name(ofRefusal: id))
-            default:
-                break
-            }
-            try updated.apply(change, revision: revision)
-            live = updated
-        }
-    }
-
-    /// A prompt came in: the reflector is told so, or it gives up on the prompt within seconds.
-    private func received(prompt id: String, _ prompt: Prompt, client: any ControlAPI) {
-        guard answersPrompts else { return }
-        Log.prompts.notice(
-            "Prompt \(id, privacy: .public): \(prompt.identity) wants \(prompt.service.rawValue, privacy: .public) of \(prompt.repository) from \(prompt.peer)"
-        )
-        Task {
-            do {
-                try await client.markPromptSeen(id: id)
-            } catch {
-                // The reflector gives up on a prompt nobody says they saw.
-                Log.prompts.error(
-                    "Couldn't say prompt \(id, privacy: .public) was seen: \(error.localizedDescription, privacy: .public)"
-                )
-            }
-        }
+    /// A prompt that waits: it goes wherever the user asked for prompts.
+    func tell(ofPrompt id: String, _ prompt: Prompt, of reflector: Reflector) {
+        let waiting = WaitingPrompt(reflector: reflector, prompt: Named(id: id, value: prompt))
         if notifiesOfPrompts {
             notificationFailure = nil
-            notifier?.post(id: id, prompt: prompt, offering: notificationActions)
+            told.insert(waiting.id)
+            notifier?.post(id: waiting.id, prompt: prompt, of: label(of: reflector), offering: notificationActions)
         }
-        showLiveActivity(of: id, prompt)
+        showLiveActivity(of: waiting)
+    }
+
+    /// Takes back what told of one thing, once that is over.
+    func takeBack(_ name: String) {
+        told.remove(name)
+        notifier?.withdraw(id: name)
+        activities?.end(id: name)
+    }
+
+    /// Takes back all that told of a reflector's, and of no other's.
+    func takeBackAll(of reflector: Reflector) {
+        notices.removeAll { $0.reflector == reflector.id }
+        for name in told where name.hasPrefix(reflector.name(of: "")) { takeBack(name) }
     }
 
     /// Something new the user may want to hear of: it goes wherever they asked for it.
-    private func tell(_ pending: PendingNotice, notifying: Bool) {
+    func tell(_ notice: Notice, _ kind: NoticeKind, name: String, of reflector: Reflector) {
+        var notice = notice
+        notice.body = labelled(notice.body, of: reflector)
+        notice.reflector = label(of: reflector)
+        let pending = PendingNotice(
+            id: reflector.name(of: name), reflector: reflector.id, notice: notice, kind: kind)
         notices.insert(pending, at: 0)
         for dropped in notices.dropFirst(Self.noticeLimit) { activities?.end(id: dropped.id) }
         notices = Array(notices.prefix(Self.noticeLimit))
-        if notifying { notifier?.post(id: pending.id, notice: pending.notice) }
+        if choices(for: kind).notifies {
+            told.insert(pending.id)
+            notifier?.post(id: pending.id, notice: pending.notice)
+        }
         showLiveActivity(of: pending)
     }
 
@@ -997,6 +828,7 @@ final class AppModel {
                 activities.end(id: pending.id)
             }
         }
+        told.insert(pending.id)
         activities.show(id: pending.id, notice: pending.notice, token: activityToken) { [weak self] failure in
             Log.telling.error("No Live Activity for \(pending.id, privacy: .public): \(failure, privacy: .public)")
             Task { @MainActor in
@@ -1006,10 +838,14 @@ final class AppModel {
         }
     }
 
-    private func showLiveActivity(of id: String, _ prompt: Prompt) {
+    private func showLiveActivity(of waiting: WaitingPrompt) {
         guard showsLiveActivity, let activities, activities.trouble == nil else { return }
         liveActivityFailure = nil
-        activities.show(id: id, prompt: prompt, token: activityToken) { [weak self] failure in
+        let id = waiting.id
+        told.insert(id)
+        activities.show(
+            id: id, prompt: waiting.prompt.value, of: label(of: waiting.reflector), token: activityToken
+        ) { [weak self] failure in
             Log.telling.error(
                 "No Live Activity for prompt \(id, privacy: .public): \(failure, privacy: .public)")
             Task { @MainActor in

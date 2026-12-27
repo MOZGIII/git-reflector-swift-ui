@@ -12,20 +12,31 @@ struct MainWindow: View {
     @State private var pane: Pane? = .activity
 
     var body: some View {
+        let reflector = model.selected
         NavigationSplitView {
             List(selection: $pane) {
+                // With one there is nothing to choose from.
+                if model.reflectors.count > 1 {
+                    Section("Reflectors") {
+                        ForEach(model.reflectors) { one in
+                            SidebarReflector(reflector: one, isSelected: one.id == reflector.id) {
+                                model.selectedID = one.id
+                            }
+                        }
+                    }
+                }
                 Section("Live") {
                     Label("Activity", systemImage: "arrow.left.arrow.right")
-                        .badge(model.transfers.count)
+                        .badge(reflector.transfers.count)
                         .tag(Pane.activity)
                     Label("Prompts", systemImage: "hand.raised")
-                        .badge(model.prompts.count)
+                        .badge(reflector.prompts.count)
                         .tag(Pane.prompts)
                     Label("Unknown Keys", systemImage: "key")
-                        .badge(model.unknownKeys.count)
+                        .badge(reflector.unknownKeys.count)
                         .tag(Pane.unknownKeys)
                     Label("Access Refusals", systemImage: "nosign")
-                        .badge(model.accessRefusals.count)
+                        .badge(reflector.accessRefusals.count)
                         .tag(Pane.refusals)
                     Label("Metrics", systemImage: "chart.bar").tag(Pane.metrics)
                 }
@@ -36,7 +47,7 @@ struct MainWindow: View {
                     Label("Upstreams", systemImage: "server.rack").tag(Pane.upstreams)
                 }
                 // The service that runs a remote reflector is out of the app's reach.
-                if model.remote == nil {
+                if model.serviceReflector != nil {
                     Section("This Mac") {
                         Label("Service", systemImage: "gearshape.2").tag(Pane.service)
                     }
@@ -51,14 +62,22 @@ struct MainWindow: View {
             // is when it is needed most.
             if pane == .service {
                 ServiceView()
-            } else if let state = model.state {
-                detail(state)
             } else {
-                DisconnectedView(pane: $pane)
+                Group {
+                    if let state = reflector.state {
+                        detail(state)
+                    } else {
+                        DisconnectedView(pane: $pane)
+                    }
+                }
+                // What was typed or scrolled to in a pane was of the reflector it showed.
+                .id(reflector.id)
+                .navigationSubtitle(model.label(of: reflector) ?? "")
             }
         }
-        .onChange(of: model.remote) { _, remote in
-            if remote != nil, pane == .service { pane = .activity }
+        .environment(reflector)
+        .onChange(of: model.serviceReflector == nil) { _, isNone in
+            if isNone, pane == .service { pane = .activity }
         }
         .onChange(of: model.requestedPane, initial: true) { _, requested in
             guard let requested else { return }
@@ -102,16 +121,82 @@ struct MainWindow: View {
     }
 }
 
-/// Whether the app has the reflector's state, at the foot of the sidebar.
+/// One of several reflectors in the sidebar: whether it is connected, how many prompts wait
+/// there, and a click that has the window show it.
+struct SidebarReflector: View {
+    var reflector: Reflector
+    var isSelected: Bool
+    var select: () -> Void
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 8) {
+                ConnectionDot(connection: reflector.connection)
+                Text(reflector.title)
+                    .fontWeight(isSelected ? .semibold : nil)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if isSelected {
+                    Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .badge(reflector.prompts.count)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(reflector.location)
+    }
+}
+
+/// Whether the app is connected to a reflector, as a colour.
+struct ConnectionDot: View {
+    var connection: Reflector.Connection
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .accessibilityLabel(connection.name)
+    }
+
+    private var color: Color {
+        switch connection {
+        case .connected: .green
+        case .connecting: .yellow
+        case .disconnected: .red
+        }
+    }
+}
+
+extension Reflector.Connection {
+    var name: Text {
+        switch self {
+        case .connected: Text("Connected")
+        case .connecting: Text("Connecting…")
+        case .disconnected: Text("Not connected")
+        }
+    }
+}
+
+extension Reflector {
+    /// Whether the app is connected, and to which reflector where that isn't plain.
+    func status(in model: AppModel) -> Text {
+        guard isConnected, let name = remote != nil ? title : model.label(of: self) else { return connection.name }
+        return Text("Connected to \(name)")
+    }
+}
+
+/// Whether the app has the state of the reflector it shows, at the foot of the sidebar.
 struct ConnectionFooter: View {
     @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-            Text(text)
+            ConnectionDot(connection: reflector.connection).accessibilityHidden(true)
+            reflector.status(in: model)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -121,28 +206,12 @@ struct ConnectionFooter: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.bar)
-        .help(model.reflectorPlace)
-    }
-
-    private var color: Color {
-        switch model.connection {
-        case .connected: .green
-        case .connecting: .yellow
-        case .disconnected: .red
-        }
-    }
-
-    private var text: LocalizedStringKey {
-        switch model.connection {
-        case .connected: model.remote.map { "Connected to \($0.destination)" } ?? "Connected"
-        case .connecting: "Connecting…"
-        case .disconnected: "Not connected"
-        }
+        .help(reflector.location)
     }
 }
 
 struct DisconnectedView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     @Binding var pane: Pane?
     /// Whether this try to connect has gone on for long enough to say so.
     @State private var isTakingLong = false
@@ -157,15 +226,15 @@ struct DisconnectedView: View {
                     // the two ran together as one paragraph from macOS 27.3.1 on.
                     VStack(spacing: 8) {
                         Text(reason)
-                        if model.remote == nil {
+                        if reflector.remote == nil {
                             Text(
                                 "The app talks to a running git-reflector through its control socket. Set `control_socket = true` in the reflector's configuration and restart it, by hand or under Service."
                             )
                         }
                     }
                 } actions: {
-                    Button("Try Again") { model.reconnect() }
-                    if model.remote == nil { Button("Service…") { pane = .service } }
+                    Button("Try Again") { reflector.start() }
+                    if reflector.remote == nil { Button("Service…") { pane = .service } }
                     SettingsLink { Text("Settings…") }
                 }
             } else {
@@ -178,13 +247,13 @@ struct DisconnectedView: View {
                         .padding(.bottom, 8)
                     Text("Connecting…")
                 } description: {
-                    Text("Waiting for the reflector at \(model.reflectorPlace).")
+                    Text("Waiting for the reflector at \(reflector.location).")
                 }
             }
         }
-        .task(id: model.connection == .connecting) {
+        .task(id: reflector.connection == .connecting) {
             isTakingLong = false
-            guard model.connection == .connecting else { return }
+            guard reflector.connection == .connecting else { return }
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { isTakingLong = true }
         }
@@ -194,9 +263,9 @@ struct DisconnectedView: View {
     /// is still no reflector, so the failure stays on the screen through it, and gives way
     /// only to a try that takes long: that one has found a socket and waits for an answer.
     private var failure: String? {
-        switch model.connection {
+        switch reflector.connection {
         case .disconnected(let reason): reason
-        case .connecting: isTakingLong ? nil : model.lastFailure
+        case .connecting: isTakingLong ? nil : reflector.lastFailure
         case .connected: nil
         }
     }

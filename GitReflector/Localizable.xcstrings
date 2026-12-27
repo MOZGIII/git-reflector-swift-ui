@@ -248,6 +248,9 @@
     "Add a rule that allows this" : {
 
     },
+    "Add Reflector…" : {
+
+    },
     "Add this key to an identity" : {
 
     },
@@ -336,6 +339,9 @@
     "By the menu bar, with the same two buttons. What it was about stays in the app." : {
 
     },
+    "Cancel" : {
+
+    },
     "case-sensitive" : {
 
     },
@@ -370,9 +376,6 @@
 
     },
     "Connecting…" : {
-
-    },
-    "Connection" : {
 
     },
     "Connections" : {
@@ -644,6 +647,12 @@
     "move" : {
 
     },
+    "Name" : {
+
+    },
+    "New reflector" : {
+
+    },
     "No access refusals" : {
 
     },
@@ -823,6 +832,9 @@
     "Reflector" : {
 
     },
+    "Reflectors" : {
+
+    },
     "Refused" : {
 
     },
@@ -864,7 +876,16 @@
     "Relayed" : {
 
     },
+    "Remove" : {
+
+    },
+    "Remove %@ from the app?" : {
+
+    },
     "Remove the service?" : {
+
+    },
+    "Remove…" : {
 
     },
     "Removing the service" : {
@@ -910,6 +931,9 @@
 
     },
     "Runs in your login shell. `{file}` stands for the file's path, quoted as one word; without it the path goes at the end." : {
+
+    },
+    "Save" : {
 
     },
     "Sent on to the upstream, and to the client" : {
@@ -982,6 +1006,15 @@
     "The `control_socket` of the reflector's configuration. With `control_socket = true` it is at the default path." : {
 
     },
+    "The app can be connected to several at once." : {
+
+    },
+    "The app is connected to all of them at once, and tells you of the prompts of each." : {
+
+    },
+    "The app is connected to this reflector already." : {
+
+    },
     "The app macOS picks" : {
 
     },
@@ -1050,6 +1083,9 @@
 
     },
     "The reflector didn't do that" : {
+
+    },
+    "The reflector itself goes on running. The app no longer answers its prompts." : {
 
     },
     "The reflector on %@ doesn't answer on its control socket." : {

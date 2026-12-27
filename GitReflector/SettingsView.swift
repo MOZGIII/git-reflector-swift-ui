@@ -8,7 +8,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             Tab("General", systemImage: "gearshape") { GeneralSettings() }
-            Tab("Connection", systemImage: "point.3.connected.trianglepath.dotted") { ConnectionSettings() }
+            Tab("Reflectors", systemImage: "point.3.connected.trianglepath.dotted") { ConnectionSettings() }
             Tab("Prompts", systemImage: "hand.raised") { PromptSettings() }
             Tab("Unknown Keys", systemImage: "key") { NoticeSettings(kind: .unknownKeys) }
             Tab("Access Refusals", systemImage: "nosign") { NoticeSettings(kind: .refusals) }
@@ -152,57 +152,99 @@ struct LoginItemTrouble: View {
     }
 }
 
-/// Where the reflector is: at a socket on this Mac, or on another machine that ssh reaches. What
-/// is written takes effect with Connect, and not with every letter.
+/// The reflectors the app connects to, all at once, and where the one picked among them is: at a
+/// socket on this Mac, or on another machine that ssh reaches. What is written takes effect with
+/// Connect, and not with every letter.
 struct ConnectionSettings: View {
     @Environment(AppModel.self) private var model
-    @State private var overSSH: Bool?
+    /// The one whose settings show, or `nil` for one that is yet to be added.
+    @State private var edited: Reflector.ID?
+    @State private var asksToRemove = false
+    @State private var isRemote = false
+    @State private var name = ""
     @State private var socketPath = ""
     @State private var destination = ""
     @State private var remoteSocketPath = ""
 
-    /// What the picker shows: what the user picked, or until then how the app connects.
-    private var isRemote: Bool { overSSH ?? (model.remote != nil) }
+    private var reflector: Reflector? { model.reflectors.first { $0.id == edited } }
 
-    private var written: RemoteReflector {
-        RemoteReflector(
-            destination: destination.trimmingCharacters(in: .whitespaces),
-            socketPath: remoteSocketPath.trimmingCharacters(in: .whitespaces))
+    private var written: ReflectorEntry {
+        func trimmed(_ text: String) -> String { text.trimmingCharacters(in: .whitespaces) }
+        let place: ReflectorPlace =
+            isRemote
+            ? .overSSH(RemoteReflector(destination: trimmed(destination), socketPath: trimmed(remoteSocketPath)))
+            : .here(socketPath: trimmed(socketPath))
+        var entry = ReflectorEntry(name: trimmed(name), place: place)
+        if let edited { entry.id = edited }
+        return entry
     }
 
-    private var canConnect: Bool {
-        isRemote
-            ? !written.destination.isEmpty && written != model.remote
-            : !socketPath.isEmpty && (socketPath != model.socketPath || model.remote != nil)
+    private var isComplete: Bool {
+        !(isRemote ? destination : socketPath).trimmingCharacters(in: .whitespaces).isEmpty
     }
+
+    /// Connected to twice, a reflector would have every one of its prompts shown twice.
+    private var isThereAlready: Bool {
+        isComplete && model.reflectors.contains { $0.id != edited && $0.entry.place == written.place }
+    }
+
+    private var canApply: Bool { isComplete && !isThereAlready && written != reflector?.entry }
 
     var body: some View {
         SettingsPage {
             PaneSection {
-                PanePicker("Reflector", selection: Binding(get: { isRemote }, set: { overSSH = $0 })) {
+                ForEach(model.reflectors) { row($0) }
+                HStack {
+                    if edited == nil {
+                        Text("New reflector").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Cancel") { edit(model.selected) }
+                    } else {
+                        Spacer()
+                        Button("Add Reflector…") { edit(nil) }
+                    }
+                }
+                .paneRowPadding()
+            } footer: {
+                if model.reflectors.count > 1 {
+                    PaneNote("The app is connected to all of them at once, and tells you of the prompts of each.")
+                } else {
+                    PaneNote("The app can be connected to several at once.")
+                }
+            }
+
+            PaneSection {
+                field("Name", text: $name, prompt: Text(verbatim: isComplete ? unnamed : ""), isCode: false)
+                PanePicker("Reflector", selection: $isRemote) {
                     Text("On this Mac").tag(false)
                     Text("On another machine, over SSH").tag(true)
                 }
                 if isRemote {
-                    field("SSH destination", text: $destination, prompt: "user@host")
-                    field("Control socket there", text: $remoteSocketPath, prompt: "Where git-reflector puts it")
+                    field("SSH destination", text: $destination, prompt: Text("user@host"))
+                    field(
+                        "Control socket there", text: $remoteSocketPath, prompt: Text("Where git-reflector puts it"))
                 } else {
-                    field("Control socket", text: $socketPath, prompt: "")
+                    field("Control socket", text: $socketPath, prompt: Text(verbatim: ""))
                 }
                 HStack {
+                    if model.reflectors.count > 1, edited != nil {
+                        Button("Remove…", role: .destructive) { asksToRemove = true }
+                    }
                     if !isRemote {
                         Button("Use Default") {
                             socketPath = ControlClient.defaultSocketPath
-                            apply()
+                            if edited != nil { apply() }
                         }
                     }
                     Spacer()
-                    Button("Connect", action: apply)
-                        .disabled(!canConnect)
+                    Button(onlyRenames ? "Save" : "Connect", action: apply)
+                        .disabled(!canApply)
                 }
                 .paneRowPadding()
             } footer: {
-                if isRemote {
+                if isThereAlready {
+                    PaneNote("The app is connected to this reflector already.")
+                } else if isRemote {
                     PaneNote(
                         "Connects as `ssh` does in Terminal, with your ssh configuration and keys, and forwards the reflector's `control_socket`. Log in as the user the reflector runs as. ssh has to know the host already, and to log in without asking for a password."
                     )
@@ -213,33 +255,93 @@ struct ConnectionSettings: View {
                 }
             }
         }
-        .onAppear {
-            socketPath = model.socketPath
-            destination = model.lastRemote.destination
-            remoteSocketPath = model.lastRemote.socketPath
+        .onAppear { edit(model.selected) }
+        .confirmationDialog(
+            "Remove \(reflector?.title ?? "") from the app?", isPresented: $asksToRemove
+        ) {
+            Button("Remove", role: .destructive) {
+                guard let edited else { return }
+                model.remove(edited)
+                edit(model.selected)
+            }
+        } message: {
+            Text("The reflector itself goes on running. The app no longer answers its prompts.")
         }
     }
 
-    private func field(_ title: LocalizedStringKey, text: Binding<String>, prompt: LocalizedStringKey) -> some View {
+    /// What the reflector is called with no name given.
+    private var unnamed: String {
+        var entry = written
+        entry.name = ""
+        return entry.title
+    }
+
+    private var onlyRenames: Bool {
+        guard let reflector else { return false }
+        return written.place == reflector.entry.place && written.name != reflector.entry.name
+    }
+
+    private func row(_ reflector: Reflector) -> some View {
+        Button {
+            edit(reflector)
+        } label: {
+            HStack(spacing: 8) {
+                ConnectionDot(connection: reflector.connection)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(reflector.title)
+                    if reflector.title != reflector.location {
+                        Text(reflector.location)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if reflector.id == edited, model.reflectors.count > 1 {
+                    Image(systemName: "checkmark").foregroundStyle(.secondary)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(reflector.id == edited ? .isSelected : [])
+        .paneRowPadding()
+    }
+
+    private func field(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text, isCode: Bool = true)
+        -> some View
+    {
         PaneRow(title) {
-            TextField(title, text: text, prompt: Text(prompt))
+            TextField(title, text: text, prompt: prompt)
                 .labelsHidden()
                 .accessibilityLabel(title)
                 .textFieldStyle(.plain)
-                .font(.body.monospaced())
+                .font(isCode ? .body.monospaced() : .body)
                 .multilineTextAlignment(.trailing)
                 .onSubmit(apply)
         }
     }
 
+    /// Fills the fields with what a reflector has, or for a new one with nothing.
+    private func edit(_ reflector: Reflector?) {
+        edited = reflector?.id
+        name = reflector?.entry.name ?? ""
+        socketPath = reflector?.socketPath ?? (reflector == nil ? "" : ControlClient.defaultSocketPath)
+        destination = reflector?.remote?.destination ?? ""
+        remoteSocketPath = reflector?.remote?.socketPath ?? ""
+        // The first is mostly the one on this Mac, and one that is added is somewhere else.
+        isRemote = reflector.map { $0.remote != nil } ?? true
+    }
+
     private func apply() {
-        if isRemote {
-            guard !written.destination.isEmpty else { return }
-            model.remote = written
+        guard canApply else { return }
+        let entry = written
+        if edited == nil {
+            model.add(entry)
+            edited = entry.id
         } else {
-            guard !socketPath.isEmpty else { return }
-            model.socketPath = socketPath
-            model.remote = nil
+            model.update(entry)
         }
     }
 }

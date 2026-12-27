@@ -3,7 +3,7 @@ import ReflectorKit
 import os
 
 /// A reflector on another machine, as the user names it.
-nonisolated struct RemoteReflector: Sendable, Equatable {
+nonisolated struct RemoteReflector: Sendable, Hashable {
     /// What `ssh` is told to log in to: `user@host`, or a `Host` of the user's ssh configuration.
     var destination: String
     /// The path of the control socket there, with `~/` for the home folder. Empty to look for it

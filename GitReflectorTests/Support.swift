@@ -73,6 +73,50 @@ nonisolated final class FakeReflector: ControlAPI, @unchecked Sendable {
     func forgetAccessRefusal(id: String) async throws { try record("forget refusal \(id)") }
 }
 
+/// The app names what it tells of by the reflector it is of. Most tests have one reflector, the
+/// first, and say "p1" for its "main/p1".
+nonisolated enum FirstReflector {
+    static let prefix = ReflectorEntry.firstID + "/"
+
+    static func short(_ name: String) -> String {
+        name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name
+    }
+    /// The second reflector of a test is named "other".
+    static func full(_ name: String) -> String {
+        name.hasPrefix(prefix) || name.hasPrefix("other/") ? name : prefix + name
+    }
+}
+
+/// The model as the tests with one reflector use it.
+extension AppModel {
+    var connection: Reflector.Connection { selected.connection }
+    var isConnected: Bool { selected.isConnected }
+    var lastFailure: String? { selected.lastFailure }
+    var live: LiveState? { selected.live }
+    var state: ReflectorState? { selected.state }
+    var transfers: [Named<Transfer>] { selected.transfers }
+    var recent: [EndedTransfer] { selected.recent }
+    var prompts: [Named<Prompt>] { selected.prompts }
+    var unknownKeys: [Named<UnknownKey>] { selected.unknownKeys }
+    var accessRefusals: [Named<AccessRefusal>] { selected.accessRefusals }
+    var metrics: Metrics? { selected.metrics }
+    var counts: ReflectorCounts? { selected.counts }
+    var metricsFailure: String? { selected.metricsFailure }
+
+    func terminate(transfer id: String) { selected.terminate(transfer: id) }
+    func answer(prompt id: String, _ answer: PromptAnswer) { selected.answer(prompt: id, answer) }
+    func forget(unknownKey id: String) { selected.forget(unknownKey: id) }
+    func forget(accessRefusal id: String) { selected.forget(accessRefusal: id) }
+    func refreshMetrics() async { await selected.refreshMetrics() }
+    func reconnect() { selected.start() }
+
+    func move(to place: ReflectorPlace) {
+        var entry = selected.entry
+        entry.place = place
+        update(entry)
+    }
+}
+
 /// Stands in for the Live Activities of macOS.
 nonisolated final class FakeActivities: PromptActivityShowing, @unchecked Sendable {
     private let lock = NSLock()
@@ -82,7 +126,7 @@ nonisolated final class FakeActivities: PromptActivityShowing, @unchecked Sendab
     private var ended = 0
 
     var events: [String] { lock.withLock { log } }
-    /// How many times every activity was ended. It comes with every start of a connection.
+    /// How many times every activity was ended, as when the app starts.
     var clearings: Int { lock.withLock { ended } }
 
     /// The token each activity was given, in the order they were shown.
@@ -97,9 +141,12 @@ nonisolated final class FakeActivities: PromptActivityShowing, @unchecked Sendab
     /// What macOS says when asked to start one, from here on.
     func fail(with reason: String?) { lock.withLock { failure = reason } }
 
-    func show(id: String, prompt: Prompt, token: String, onFailure: @escaping @Sendable (String) -> Void) {
+    func show(
+        id: String, prompt: Prompt, of reflector: String?, token: String,
+        onFailure: @escaping @Sendable (String) -> Void
+    ) {
         let failure = lock.withLock {
-            log.append("show \(id)")
+            log.append("show \(FirstReflector.short(id))")
             given.append(token)
             return self.failure
         }
@@ -108,14 +155,14 @@ nonisolated final class FakeActivities: PromptActivityShowing, @unchecked Sendab
 
     func show(id: String, notice: Notice, token: String, onFailure: @escaping @Sendable (String) -> Void) {
         let failure = lock.withLock {
-            log.append("show \(id)")
+            log.append("show \(FirstReflector.short(id))")
             given.append(token)
             return self.failure
         }
         if let failure { onFailure(failure) }
     }
 
-    func end(id: String) { lock.withLock { log.append("end \(id)") } }
+    func end(id: String) { lock.withLock { log.append("end \(FirstReflector.short(id))") } }
     func endAll() { lock.withLock { ended += 1 } }
 }
 
@@ -132,7 +179,7 @@ nonisolated final class FakeNotifier: PromptNotifying, @unchecked Sendable {
 
     /// What the user does when they press a button of a notification.
     func press(_ answer: PromptAnswer, on id: String) {
-        lock.withLock { self.answer }?(id, answer)
+        lock.withLock { self.answer }?(FirstReflector.full(id), answer)
     }
 
     /// What macOS is to say it allows, from here on.
@@ -153,19 +200,24 @@ nonisolated final class FakeNotifier: PromptNotifying, @unchecked Sendable {
     func fail(with reason: String) { lock.withLock { self.failure }?(reason) }
     func onFailure(_ failure: @escaping @Sendable (String) -> Void) { lock.withLock { self.failure = failure } }
     private var failure: (@Sendable (String) -> Void)?
-    func post(id: String, prompt: Prompt, offering actions: PromptActions) {
+    func post(id: String, prompt: Prompt, of reflector: String?, offering actions: PromptActions) {
         lock.withLock {
-            log.append("post \(id)")
+            labels.append(reflector)
+            log.append("post \(FirstReflector.short(id))")
             offers.append(actions)
         }
     }
+
+    /// The reflector each prompt's notification named, if any, in the order they were posted.
+    var reflectors: [String?] { lock.withLock { labels } }
+    private var labels: [String?] = []
 
     /// What each notification offered, in the order they were posted.
     var offered: [PromptActions] { lock.withLock { offers } }
     private var offers: [PromptActions] = []
     func post(id: String, notice: Notice) {
         lock.withLock {
-            log.append("notice \(id)")
+            log.append("notice \(FirstReflector.short(id))")
             told.append(notice)
         }
     }
@@ -175,14 +227,14 @@ nonisolated final class FakeNotifier: PromptNotifying, @unchecked Sendable {
     private var told: [Notice] = []
 
     /// What the user does when they click a notification itself.
-    func click(_ id: String) { lock.withLock { self.open }?(id) }
+    func click(_ id: String) { lock.withLock { self.open }?(FirstReflector.full(id)) }
     func onOpen(_ open: @escaping @Sendable (String) -> Void) { lock.withLock { self.open = open } }
     private var open: (@Sendable (String) -> Void)?
 
-    func withdraw(id: String) { lock.withLock { log.append("withdraw \(id)") } }
+    func withdraw(id: String) { lock.withLock { log.append("withdraw \(FirstReflector.short(id))") } }
 
     /// How many times every notification was taken back. It isn't among the events: it comes
-    /// with every start of a connection, which most tests aren't about.
+    /// with every start of the app, which most tests aren't about.
     var clearings: Int { lock.withLock { cleared } }
     private var cleared = 0
     func withdrawAll() { lock.withLock { cleared += 1 } }
@@ -227,6 +279,9 @@ struct FakeTunnels {
 /// A model with a fake reflector behind it, and what it keeps of the world outside.
 struct Harness {
     let reflector = FakeReflector()
+    /// Another, at `otherSocket`.
+    let other = FakeReflector()
+    static let otherSocket = "/tmp/another-reflector.sock"
     let notifier = FakeNotifier()
     let activities = FakeActivities()
     /// A git-reflector and a launchd of the test's own.
@@ -259,9 +314,9 @@ struct Harness {
     var environment: AppModel.Environment {
         let now = now
         var environment = AppModel.Environment(
-            client: { [reflector, paths] path in
+            client: { [reflector, other, paths] path in
                 paths.value.append(path)
-                return reflector
+                return path == Self.otherSocket ? other : reflector
             },
             notifier: { [notifier] onAnswer, onFailure, onOpen in
                 notifier.onAnswer(onAnswer)

@@ -4,14 +4,14 @@ import SwiftUI
 /// What the access rules refused of late, for someone to decide whether a rule should allow
 /// it. The reflector keeps these from 0.2 on.
 struct RefusalsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     /// The names of the lists of upstream credentials, for a rule to log in with one.
     var credentials: [String]
 
     var body: some View {
         PaneScaffold(
             title: "Access Refusals",
-            isEmpty: model.accessRefusals.isEmpty,
+            isEmpty: reflector.accessRefusals.isEmpty,
             emptyTitle: "No access refusals",
             emptySymbol: "nosign",
             emptyText:
@@ -19,18 +19,18 @@ struct RefusalsView: View {
             note:
                 "Requests that were rejected because no access rule allows them. To let one through, add or change a rule."
         ) {
-            List(model.accessRefusals) { refusal in
+            List(reflector.accessRefusals) { refusal in
                 RefusalRow(id: refusal.id, refusal: refusal.value, credentials: credentials)
             }
             // A row that comes to a list already on screen is drawn a line high, the rest of
             // it cut off. With a new set of rows the list is made again, and measures them.
-            .id(model.accessRefusals.map(\.id))
+            .id(reflector.accessRefusals.map(\.id))
         }
     }
 }
 
 struct RefusalRow: View {
-    @Environment(AppModel.self) private var model
+    @Environment(Reflector.self) private var reflector
     var id: String
     var refusal: AccessRefusal
     var credentials: [String]
@@ -65,7 +65,7 @@ struct RefusalRow: View {
             Menu {
                 Button("Copy Repository") { Pasteboard.copy(refusal.repository) }
                 Divider()
-                Button("Forget", role: .destructive) { model.forget(accessRefusal: id) }
+                Button("Forget", role: .destructive) { reflector.forget(accessRefusal: id) }
             } label: {
                 Image(systemName: "ellipsis.circle")
             }

@@ -14,8 +14,13 @@ nonisolated enum LiveActivityTrouble: Sendable, Equatable {
 nonisolated protocol PromptActivityShowing: Sendable {
     var trouble: LiveActivityTrouble? { get }
     /// Shows a prompt, and says so when it couldn't.
-    /// - Parameter token: what its buttons' answers carry, for the app to know them as its own.
-    func show(id: String, prompt: Prompt, token: String, onFailure: @escaping @Sendable (String) -> Void)
+    /// - Parameters:
+    ///   - reflector: the name of the reflector it is of, where there is more than one.
+    ///   - token: what its buttons' answers carry, for the app to know them as its own.
+    func show(
+        id: String, prompt: Prompt, of reflector: String?, token: String,
+        onFailure: @escaping @Sendable (String) -> Void
+    )
     /// Shows an unknown key or a refused request, and says so when it couldn't.
     func show(id: String, notice: Notice, token: String, onFailure: @escaping @Sendable (String) -> Void)
     func end(id: String)
@@ -30,11 +35,14 @@ nonisolated final class PromptLiveActivities: PromptActivityShowing {
         return ActivityAuthorizationInfo().areActivitiesEnabled ? nil : .turnedOff
     }
 
-    func show(id: String, prompt: Prompt, token: String, onFailure: @escaping @Sendable (String) -> Void) {
+    func show(
+        id: String, prompt: Prompt, of reflector: String?, token: String,
+        onFailure: @escaping @Sendable (String) -> Void
+    ) {
         guard #available(macOS 27.3, *) else { return }
         let attributes = PromptActivityAttributes(
             prompt: id, identity: prompt.identity, verb: prompt.service.verb, repository: prompt.repository,
-            peer: prompt.peer, token: token)
+            peer: prompt.peer, reflector: reflector, token: token)
         let expires = Date(timeIntervalSince1970: TimeInterval(prompt.expiresAt))
         do {
             _ = try Activity.request(

@@ -1,3 +1,4 @@
+import ReflectorKit
 import SwiftUI
 
 /// The reflector as a service of this user: whether launchd runs it, and the ways to install
@@ -10,6 +11,8 @@ struct ServiceView: View {
     /// says: until then it is as the installed service has it.
     @State private var keepsSockets: Bool?
     @State private var asksToUninstall = false
+
+    private var socketPath: String { model.serviceReflector?.socketPath ?? ControlClient.defaultSocketPath }
 
     var body: some View {
         // The reader is there for what it doesn't do: asked how large it would like to be, it
@@ -148,10 +151,10 @@ struct ServiceView: View {
 
     @ViewBuilder
     private var controlSocket: some View {
-        if model.isConnected {
+        if model.serviceReflector?.isConnected == true {
             PaneRow("Status") {
                 Label {
-                    Text("On, at \(model.socketPath)")
+                    Text("On, at \(socketPath)")
                 } icon: {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 }
@@ -168,7 +171,7 @@ struct ServiceView: View {
             .padding(.vertical, 8)
         } else {
             PaneRow("Status") {
-                Label("No reflector answers at \(model.socketPath)", systemImage: "xmark.circle")
+                Label("No reflector answers at \(socketPath)", systemImage: "xmark.circle")
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 8) {

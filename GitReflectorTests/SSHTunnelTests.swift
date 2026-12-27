@@ -184,7 +184,7 @@ import Testing
         let model = try await harness.connectedModel()
         #expect(harness.tunnels.asked.value == [Self.remote])
         #expect(harness.paths.value.allSatisfy { $0 == "/tunnel/1" })
-        #expect(model.reflectorPlace == "me@server")
+        #expect(model.selected.location == "me@server")
         // What is asked of the reflector goes the same way.
         model.forget(unknownKey: "k1")
         try await eventually { harness.reflector.requests.contains("forget k1") }
@@ -194,8 +194,7 @@ import Testing
     @Test func areNotAskedForUnlessWanted() async throws {
         let harness = harness(remote: false)
         let model = try await harness.connectedModel()
-        #expect(model.remote == nil)
-        #expect(model.lastRemote == Self.remote)
+        #expect(model.selected.remote == nil)
         #expect(harness.tunnels.asked.value.isEmpty)
         #expect(harness.paths.value.allSatisfy { $0 == "/tmp/here.sock" })
     }
@@ -241,21 +240,19 @@ import Testing
         #expect(harness.paths.value.last == "/tunnel/2")
     }
 
-    @Test func areLeftForTheReflectorOnThisMacAndRemembered() async throws {
+    @Test func areLeftForTheReflectorOnThisMac() async throws {
         let harness = harness()
         let model = try await harness.connectedModel()
-        model.remote = nil
+        model.move(to: .here(socketPath: "/tmp/here.sock"))
         #expect(!harness.tunnels.made.value[0].isOpen)
+        #expect(model.state == nil)
         try await eventually { harness.paths.value.last == "/tmp/here.sock" }
-        #expect(!harness.defaults.bool(forKey: "connectsOverSSH"))
-        #expect(model.lastRemote == Self.remote)
 
         let other = RemoteReflector(destination: "other", socketPath: "~/c.sock")
-        model.remote = other
+        model.move(to: .overSSH(other))
         try await eventually { harness.tunnels.asked.value.last == other }
-        #expect(harness.defaults.bool(forKey: "connectsOverSSH"))
         let next = harness.model()
-        #expect(next.remote == other)
+        #expect(next.selected.remote == other)
         next.disconnect()
     }
 
@@ -265,7 +262,7 @@ import Testing
         harness.tunnels.waits.value = true
         let model = harness.model()
         try await eventually { harness.tunnels.waiting.value != nil }
-        model.remote = nil
+        model.move(to: .here(socketPath: "/tmp/here.sock"))
         harness.tunnels.waiting.value?.resume()
         try await eventually { harness.tunnels.made.value.first?.isOpen == false }
         #expect(!harness.paths.value.contains { $0.hasPrefix("/tunnel") })
@@ -277,7 +274,7 @@ import Testing
         let model = try await harness.connectedModel()
         harness.paths.value = []
         model.forget(unknownKey: "k1")
-        model.remote = nil
+        model.move(to: .here(socketPath: "/tmp/here.sock"))
         try await eventually { harness.reflector.requests.contains("forget k1") }
         #expect(harness.paths.value.first == "/tunnel/1")
     }

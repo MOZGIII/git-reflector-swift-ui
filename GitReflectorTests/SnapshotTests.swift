@@ -20,7 +20,7 @@ import Testing
     enum Pane: String, CaseIterable {
         case activity, unknownKeys, refusals, metrics, allMetrics, identities, rules, rewrites, upstreams
         case generalSettings, generalSettingsWaitingForMacOS, unknownKeySettings, refusalSettings, connectionSettings,
-            connectionSettingsOverSSH, remoteRules,
+            connectionSettingsOverSSH, connectionSettingsOfSeveral, remoteRules,
             promptSettings,
             promptSettingsWithNotificationsOff, editorSettings
     }
@@ -61,6 +61,15 @@ import Testing
         harness.defaults.set(pane == .promptSettingsWithNotificationsOff, forKey: "answersPrompts")
         if pane == .promptSettingsWithNotificationsOff { harness.notifier.allows = .denied }
         if pane == .generalSettingsWaitingForMacOS { harness.loginItem.value = .needsApproval }
+        if pane == .connectionSettingsOfSeveral {
+            harness.defaults.set(
+                [
+                    ReflectorEntry(id: "main", name: "Laptop", place: .here(socketPath: "/tmp/git-reflector.sock")),
+                    ReflectorEntry(
+                        id: "other", name: "Build server",
+                        place: .overSSH(RemoteReflector(destination: "me@server.example"))),
+                ].map(\.stored), forKey: "reflectors")
+        }
         if pane == .connectionSettingsOverSSH || pane == .remoteRules {
             harness.defaults.set(true, forKey: "connectsOverSSH")
             harness.defaults.set("me@server.example", forKey: "sshDestination")
@@ -78,8 +87,9 @@ import Testing
 
         let size =
             switch pane {
-            case .connectionSettings: CGSize(width: 480, height: 250)
-            case .connectionSettingsOverSSH: CGSize(width: 480, height: 320)
+            case .connectionSettings: CGSize(width: 480, height: 430)
+            case .connectionSettingsOverSSH: CGSize(width: 480, height: 510)
+            case .connectionSettingsOfSeveral: CGSize(width: 480, height: 490)
             case .generalSettings: CGSize(width: 480, height: 130)
             case .unknownKeySettings, .refusalSettings: CGSize(width: 480, height: 380)
             case .generalSettingsWaitingForMacOS: CGSize(width: 480, height: 210)
@@ -100,7 +110,7 @@ import Testing
             case .rules, .remoteRules: RulesView(settings: settings)
             case .rewrites: RewritesView(settings: settings)
             case .upstreams: UpstreamsView(settings: settings)
-            case .connectionSettings, .connectionSettingsOverSSH: ConnectionSettings()
+            case .connectionSettings, .connectionSettingsOverSSH, .connectionSettingsOfSeveral: ConnectionSettings()
             case .generalSettings, .generalSettingsWaitingForMacOS: GeneralSettings()
             case .unknownKeySettings: NoticeSettings(kind: .unknownKeys)
             case .refusalSettings: NoticeSettings(kind: .refusals)
@@ -109,6 +119,7 @@ import Testing
             }
         }
         .environment(model)
+        .environment(model.selected)
         .frame(width: size.width, height: size.height)
         .background(Color(nsColor: .windowBackgroundColor))
 
