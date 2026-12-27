@@ -524,7 +524,10 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         app.typeKey("g", modifierFlags: [.command, .shift])
         app.typeText("/System/Applications/TextEdit.app\n")
         let choose = panel.buttons["Choose"]
-        wait("the app to be picked in the panel") { choose.isEnabled }
+        // The panel can be away from the tree for a moment as "Go to the folder" closes, and what
+        // isn't there can't be asked whether it is enabled: an expectation waits for it.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: choose)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         choose.click()
         wait("the panel to close") { !panel.exists }
         XCTAssertTrue(app.staticTexts["TextEdit"].waitForExistence(timeout: 5))
