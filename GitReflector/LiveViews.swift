@@ -149,10 +149,8 @@ struct PromptRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(prompt.identity) wants to \(prompt.service.verb)")
                     .font(.headline)
-                Text(prompt.repository)
+                AskedRepository(repository: prompt.repository)
                     .font(.body.monospaced())
-                    .lineLimit(1)
-                    .truncationMode(.middle)
                 HStack(spacing: 4) {
                     Text("From \(prompt.peer) · refused in")
                     Text(timerInterval: Date.now...max(Date.now, prompt.expiresAt.asDate))
@@ -162,9 +160,12 @@ struct PromptRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Deny", role: .destructive) { reflector.answer(prompt: id, .deny) }
-            Button("Allow") { reflector.answer(prompt: id, .allow) }
-                .buttonStyle(.borderedProminent)
+            Group {
+                Button("Deny", role: .destructive) { reflector.click(.deny, onPrompt: id) }
+                Button("Allow") { reflector.click(.allow, onPrompt: id) }
+                    .buttonStyle(.borderedProminent)
+            }
+            .disabled(reflector.answered.contains(id))
         }
         .padding(.vertical, 4)
     }
@@ -184,13 +185,44 @@ struct UnknownKeysView: View {
             emptySymbol: "key",
             emptyText: "Keys that clients offer and that belong to no identity are kept here, the last 32 of them."
         ) {
-            List(reflector.unknownKeys) { key in
-                UnknownKeyRow(id: key.id, key: key.value, identities: identities)
+            SteadyList(items: reflector.unknownKeys) { key, holdStill in
+                UnknownKeyRow(id: key.id, key: key.value, identities: identities, holdStill: holdStill)
             }
-            // A row that comes to a list already on screen is drawn a line high, the rest of
-            // it cut off. With a new set of rows the list is made again, and measures them.
-            .id(reflector.unknownKeys.map(\.id))
         }
+    }
+}
+
+/// A list of things that come and change places by themselves, which holds still while the user
+/// has a row's popover open: that goes with its row, and what is typed in it goes too.
+struct SteadyList<Value, Row: View>: View {
+    var items: [Named<Value>]
+    /// Makes a row, given what it calls when its popover opens and closes.
+    @ViewBuilder var row: (Named<Value>, _ holdStill: @escaping (Bool) -> Void) -> Row
+    /// The rows there were when the popover opened, in their order.
+    @State private var held: [String]?
+
+    var body: some View {
+        let shown = Self.order(items, as: held)
+        List(shown) { item in
+            row(item) { held = $0 ? shown.map(\.id) : nil }
+        }
+        // A row that comes to a list already on screen is drawn a line high, the rest of it cut
+        // off. With a new set of rows the list is made again, and measures them.
+        .id((held ?? shown.map(\.id)).sorted())
+    }
+
+    /// The items with those that are held in the places they had, and the others after them.
+    static func order(_ items: [Named<Value>], as held: [String]?) -> [Named<Value>] {
+        guard let held else { return items }
+        return held.compactMap { id in items.first { $0.id == id } } + items.filter { !held.contains($0.id) }
+    }
+}
+
+extension View {
+    /// Has the list a row is in hold still while the row's popover is open.
+    func holdsStill(_ holdStill: @escaping (Bool) -> Void, while isOpen: Bool) -> some View {
+        onChange(of: isOpen) { _, isOpen in holdStill(isOpen) }
+            .onDisappear { if isOpen { holdStill(false) } }
     }
 }
 
@@ -199,6 +231,7 @@ struct UnknownKeyRow: View {
     var id: String
     var key: UnknownKey
     var identities: [String]
+    var holdStill: (Bool) -> Void = { _ in }
     @State private var isAdding = false
 
     var body: some View {
@@ -239,6 +272,7 @@ struct UnknownKeyRow: View {
             .fixedSize()
         }
         .padding(.vertical, 4)
+        .holdsStill(holdStill, while: isAdding)
     }
 }
 

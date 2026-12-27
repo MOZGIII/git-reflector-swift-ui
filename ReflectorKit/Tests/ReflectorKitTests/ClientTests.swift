@@ -110,6 +110,7 @@ import Testing
 
     /// And a mock that is told to refuse does, with the error it was given, until told to stop.
     @Test func readsWhatTheReflectorCounted() async throws {
+        defer { reflector.stop() }
         let metrics = try await client.metrics()
         #expect(metrics.value("git_reflector_connections_open") == 3)
         #expect(metrics.label("version", of: "git_reflector_build_info") == "0.4.2")
@@ -118,6 +119,16 @@ import Testing
 
         reflector.metrics = "git_reflector_connections_open 0\n"
         #expect(try await client.metrics().value("git_reflector_connections_open") == 0)
+    }
+
+    /// Nobody waits for the answer any more, which is no failure of the reflector's.
+    @Test func saysThatItWasCancelled() async throws {
+        defer { reflector.stop() }
+        reflector.beginStarting()
+        let asking = Task { try await client.metrics() }
+        try await Task.sleep(for: .milliseconds(100))
+        asking.cancel()
+        await #expect(throws: CancellationError.self) { try await asking.value }
     }
 
     @Test func givesTheErrorAReflectorThatRefusesGives() async throws {

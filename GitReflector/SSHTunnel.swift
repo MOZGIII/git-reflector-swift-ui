@@ -28,6 +28,7 @@ nonisolated enum TunnelFailure: LocalizedError, Equatable {
     case changedHost(String)
     case notLetIn(String, said: String)
     case noSocket(String, path: String)
+    case unusableSocket(String, path: String)
     case ended(String, said: String)
 
     var errorDescription: String? {
@@ -58,6 +59,8 @@ nonisolated enum TunnelFailure: LocalizedError, Equatable {
                         "No control socket was found on \(host). Set control_socket = true in the reflector's configuration there and restart it, and log in as the user it runs as."
                 )
                 : String(localized: "There is no control socket at \(path) on \(host).")
+        case .unusableSocket(let host, let path):
+            String(localized: "The control socket on \(host) is at \(path), a path ssh can't lead to.")
         case .ended(let host, let said):
             said.isEmpty
                 ? String(localized: "The ssh connection to \(host) ended.")
@@ -194,6 +197,12 @@ nonisolated final class SSHTunnel: ReflectorTunnel, @unchecked Sendable {
         }
         guard !found.isEmpty else { throw TunnelFailure.noSocket(remote.destination, path: remote.socketPath) }
 
+        // The path is the other machine's word. ssh would put variables of this app's environment in
+        // place of their names in it, for that machine to see, and has no way to be told not to.
+        guard found.hasPrefix("/"), !found.contains("${") else {
+            throw TunnelFailure.unusableSocket(remote.destination, path: found)
+        }
+
         // This one only talks to the first. It reads no configuration, which could have it ask
         // for more than this, and connects nowhere by itself should the first be gone.
         let forwarded = await ServiceHost.run(
@@ -236,9 +245,13 @@ nonisolated final class SSHTunnel: ReflectorTunnel, @unchecked Sendable {
         let said = takeWords()
         if !isOpen { return TunnelFailure(host: remote.destination, said: said).localizedDescription }
         let last = said.split(whereSeparator: \.isNewline).last.map(String.init)
-        // How ssh says that the other end of the forwarded socket wasn't there.
+        // How ssh says that the other end of the forwarded socket wasn't there. It says the very
+        // same when the server doesn't let the user forward to a socket.
         guard let last, last.contains("open failed") else { return nil }
-        return String(localized: "The reflector on \(remote.destination) doesn't answer on its control socket.")
+        return String(
+            localized:
+                "The reflector on \(remote.destination) doesn't answer on its control socket, or the ssh server there forbids forwarding to it (AllowStreamLocalForwarding)."
+        )
     }
 
     func close() {

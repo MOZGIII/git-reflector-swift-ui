@@ -25,6 +25,12 @@ nonisolated enum ReflectorPlace: Hashable, Sendable {
     case here(socketPath: String)
     /// On another machine, reached over ssh.
     case overSSH(RemoteReflector)
+
+    /// The place at a path as the user wrote it, which may start with `~`. One socket is to have
+    /// one spelling: places are compared.
+    static func here(at written: String) -> ReflectorPlace {
+        .here(socketPath: (written as NSString).expandingTildeInPath)
+    }
 }
 
 /// A reflector as the user set it up, and as the settings keep it.
@@ -67,7 +73,7 @@ extension ReflectorEntry {
         if let destination = stored["sshDestination"], !destination.isEmpty {
             place = .overSSH(RemoteReflector(destination: destination, socketPath: socketPath))
         } else if !socketPath.isEmpty {
-            place = .here(socketPath: socketPath)
+            place = .here(at: socketPath)
         } else {
             return nil
         }
@@ -105,8 +111,21 @@ final class Reflector: Identifiable {
     @ObservationIgnored private var generation = 0
     /// The way to a reflector on another machine, while there is one.
     @ObservationIgnored private var tunnel: (any ReflectorTunnel)?
-    /// How many times in a row the reflector's state didn't come.
+    /// How many times in a row the reflector's state didn't come, and how many of these were over
+    /// the tunnel there is.
     @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var failuresOverTunnel = 0
+
+    /// The run of the reflector the app last had the state of. It stays when the connection ends,
+    /// to tell whether the reflector that is there next is the same.
+    private(set) var instance = ""
+    /// The prompts of this run the user was told of. The reflector has them as seen, which alone
+    /// would look as if another client had them.
+    @ObservationIgnored private var announced: Set<String> = []
+    /// The prompts that were answered and are not closed yet. An answer is given once.
+    private(set) var answered: Set<String> = []
+    /// How far this Mac's clock is ahead of the reflector's, in seconds.
+    private var clockSkew: Int64 = 0
 
     private static let recentLimit = 100
 
@@ -119,6 +138,10 @@ final class Reflector: Identifiable {
     /// How long to wait before logging in over ssh again. Longer than for a socket: a server may
     /// shut out whoever keeps failing to log in.
     static let sshRetryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+
+    /// After this many failures over a tunnel that stays up, the socket is looked for again, with
+    /// a new login: the reflector may have come back with it elsewhere.
+    static let failuresBeforeLookingAgain = 10
 
     init(_ entry: ReflectorEntry, app: AppModel, environment: AppModel.Environment) {
         id = entry.id
@@ -147,10 +170,13 @@ final class Reflector: Identifiable {
         }
     }
 
-    /// The name among those of all reflectors of what this one has under a name. Each reflector
-    /// counts its prompts from one, so outside it, "p1" alone could be anyone's: an answer has to
-    /// go to the reflector that asked.
-    func name(of local: String) -> String { "\(id)/\(local)" }
+    /// The name among those of all reflectors of what this one has under a name. Each run of each
+    /// reflector counts its prompts from one, so outside it, "p1" alone could be anyone's: an
+    /// answer has to go to the reflector that asked, and to no later run of it.
+    func name(of local: String) -> String { "\(id)/\(run)/\(local)" }
+
+    /// The run as the names have it, which slashes divide.
+    var run: String { instance.replacingOccurrences(of: "/", with: "-") }
 
     // MARK: - What the views show
 
@@ -161,7 +187,18 @@ final class Reflector: Identifiable {
     }
 
     var prompts: [Named<Prompt>] {
-        named(state?.prompts) { $0.askedAt < $1.askedAt }
+        named(state?.prompts.mapValues(byThisClock)) { $0.askedAt < $1.askedAt }
+    }
+
+    /// A prompt with its times as this Mac's clock has them. That of another machine may be off,
+    /// and a countdown by it would end too early or too late.
+    private func byThisClock(_ prompt: Prompt) -> Prompt {
+        guard clockSkew != 0 else { return prompt }
+        func moved(_ time: UInt64) -> UInt64 { UInt64(max(0, Int64(clamping: time) + clockSkew)) }
+        var prompt = prompt
+        prompt.askedAt = moved(prompt.askedAt)
+        prompt.expiresAt = moved(prompt.expiresAt)
+        return prompt
     }
 
     var unknownKeys: [Named<UnknownKey>] {
@@ -201,8 +238,30 @@ final class Reflector: Identifiable {
         perform("terminate transfer \(id)") { try await $0.terminateTransfer(id: id) }
     }
 
+    /// Answers a prompt that waits, once. Anything else is no answer: what the button was of may
+    /// be over by the time the click gets here.
     func answer(prompt id: String, _ answer: PromptAnswer) {
-        perform("\(answer.rawValue) prompt \(id)") { try await $0.answerPrompt(id: id, answer) }
+        guard let prompt = state?.prompts[id], !answered.contains(id) else {
+            Log.prompts.notice("An answer to \(id, privacy: .public), which waits for none, was left alone")
+            return
+        }
+        answered.insert(id)
+        let failing = { [self] (why: String) in
+            answered.remove(id)
+            return String(
+                localized: "Your answer to \(prompt.identity) for \(prompt.repository) didn't arrive. \(why)")
+        }
+        perform("\(answer.rawValue) prompt \(id)", failing: failing) { try await $0.answerPrompt(id: id, answer) }
+    }
+
+    /// Answers a prompt whose button was clicked. A click just after the prompts moved was meant
+    /// for what was under the pointer before.
+    func click(_ answer: PromptAnswer, onPrompt id: String) {
+        guard app.promptsAreStill else {
+            Log.prompts.notice("A click on \(id, privacy: .public) as the prompts moved was left alone")
+            return
+        }
+        self.answer(prompt: id, answer)
     }
 
     func forget(unknownKey id: String) {
@@ -213,8 +272,13 @@ final class Reflector: Identifiable {
         perform("forget access refusal \(id)") { try await $0.forgetAccessRefusal(id: id) }
     }
 
-    /// - Parameter name: what is done, for the log. It names things by the reflector's ids.
-    private func perform(_ name: String, _ action: @escaping @Sendable (any ControlAPI) async throws -> Void) {
+    /// - Parameters:
+    ///   - name: what is done, for the log. It names things by the reflector's ids.
+    ///   - failing: what to tell the user when it fails, given why.
+    private func perform(
+        _ name: String, failing: @escaping (String) -> String = { $0 },
+        _ action: @escaping @Sendable (any ControlAPI) async throws -> Void
+    ) {
         // The reflector that is there now, whichever place this one has gone to by the time this
         // runs.
         let client = Result { try client() }
@@ -224,7 +288,7 @@ final class Reflector: Identifiable {
                 Log.actions.notice("Done: \(name, privacy: .public)")
             } catch {
                 Log.actions.error("Couldn't \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
-                app.actionError = app.labelled(error.localizedDescription, of: self)
+                app.failed(app.labelled(failing(error.localizedDescription), of: self))
             }
         }
     }
@@ -239,6 +303,8 @@ final class Reflector: Identifiable {
                 counts = ReflectorCounts(metrics)
             }
             metricsFailure = nil
+        } catch is CancellationError {
+            // Nobody waits for them any more: the reflector failed at nothing.
         } catch {
             metricsFailure = error.localizedDescription
             Log.connection.error("No metrics: \(error.localizedDescription, privacy: .public)")
@@ -254,11 +320,20 @@ final class Reflector: Identifiable {
         guard moves else { return }
         // Nothing of the one that was there is this one's.
         live = nil
-        recent.removeAll()
+        forgetRun()
+        clockSkew = 0
         metrics = nil
         counts = nil
         metricsFailure = nil
         start()
+    }
+
+    /// What is known of the run there was is of no use for the next, which counts from one again.
+    private func forgetRun() {
+        instance = ""
+        recent.removeAll()
+        announced.removeAll()
+        answered.removeAll()
     }
 
     /// Connects, or connects anew.
@@ -308,13 +383,19 @@ final class Reflector: Identifiable {
             guard generation == self.generation else { return }
             // Over ssh, all the client sees is a socket that closed: ssh knows why.
             if let trouble = tunnel?.takeTrouble() { reason = trouble }
-            for prompt in (state?.prompts ?? [:]).keys { app.takeBack(name(of: prompt)) }
+            let waited = (state?.prompts ?? [:]).keys
+            for prompt in waited { app.takeBack(name(of: prompt)) }
+            if !waited.isEmpty { app.promptsMoved() }
             live = nil
             Log.connection.error(
                 "Not connected to \(self.location), after \(self.failures) failures in a row: \(reason, privacy: .public)"
             )
             connection = .disconnected(reason: reason)
             lastFailure = reason
+            if let remote, remote.socketPath.isEmpty, tunnel?.isOpen == true {
+                failuresOverTunnel += 1
+                if failuresOverTunnel >= Self.failuresBeforeLookingAgain { closeTunnel() }
+            }
             // A tunnel that is still there is used again, and costs no login.
             let logsIn = remote != nil && tunnel?.isOpen != true
             let delays = logsIn ? Self.sshRetryDelays : Self.retryDelays
@@ -334,20 +415,28 @@ final class Reflector: Identifiable {
             throw CancellationError()
         }
         tunnel = opened
+        failuresOverTunnel = 0
     }
 
     private func handle(_ message: Message, client: any ControlAPI) throws {
         switch message {
         case .snapshot(let snapshot):
-            if let live, live.instance != snapshot.instance { recent.removeAll() }
+            if instance != snapshot.instance {
+                if !instance.isEmpty { app.dropNotices(of: self) }
+                forgetRun()
+                instance = snapshot.instance
+            }
+            answered.removeAll()
             live = LiveState(snapshot)
+            if !snapshot.state.prompts.isEmpty { app.promptsMoved() }
             Log.connection.notice(
                 "Connected to \(self.location): instance \(snapshot.instance, privacy: .public), \(snapshot.state.prompts.count) prompts, \(snapshot.state.transfers.count) transfers"
             )
             connection = .connected
             failures = 0
+            failuresOverTunnel = 0
             lastFailure = nil
-            for (id, prompt) in snapshot.state.prompts where !prompt.seen {
+            for (id, prompt) in snapshot.state.prompts where !prompt.seen || announced.contains(id) {
                 received(prompt: id, prompt, client: client)
             }
 
@@ -364,11 +453,21 @@ final class Reflector: Identifiable {
                     if recent.count > Self.recentLimit { recent.removeLast() }
                 }
             case .promptOpened(let id, let prompt):
+                // It was asked just now, whatever the clock of the other machine says. A second or
+                // two is the time it took to get here.
+                if remote != nil {
+                    let skew = Int64(environment.now().timeIntervalSince1970) - Int64(clamping: prompt.askedAt)
+                    clockSkew = abs(skew) > 2 ? skew : 0
+                }
+                app.promptsMoved()
                 received(prompt: id, prompt, client: client)
             case .promptClosed(let id, let outcome):
                 Log.prompts.notice(
                     "Prompt \(id, privacy: .public) closed: \(String(describing: outcome), privacy: .public)")
                 app.takeBack(name(of: id))
+                app.promptsMoved()
+                announced.remove(id)
+                answered.remove(id)
             // Once for each: the same key offered again, or the same request refused again,
             // is the one the user was already told of.
             case .unknownKeySeen(let id, let key):
@@ -397,16 +496,19 @@ final class Reflector: Identifiable {
         Log.prompts.notice(
             "Prompt \(id, privacy: .public): \(prompt.identity) wants \(prompt.service.rawValue, privacy: .public) of \(prompt.repository) from \(prompt.peer)"
         )
-        Task {
-            do {
-                try await client.markPromptSeen(id: id)
-            } catch {
-                // The reflector gives up on a prompt nobody says they saw.
-                Log.prompts.error(
-                    "Couldn't say prompt \(id, privacy: .public) was seen: \(error.localizedDescription, privacy: .public)"
-                )
+        announced.insert(id)
+        if !prompt.seen {
+            Task {
+                do {
+                    try await client.markPromptSeen(id: id)
+                } catch {
+                    // The reflector gives up on a prompt nobody says they saw.
+                    Log.prompts.error(
+                        "Couldn't say prompt \(id, privacy: .public) was seen: \(error.localizedDescription, privacy: .public)"
+                    )
+                }
             }
         }
-        app.tell(ofPrompt: id, prompt, of: self)
+        app.tell(ofPrompt: id, byThisClock(prompt), of: self)
     }
 }

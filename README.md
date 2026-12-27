@@ -166,8 +166,9 @@ tell that a socket and an ssh destination lead to the same one, and would show i
 The service and the configuration file of a remote reflector are out of the app's reach: there
 is no "Open in Editor", no Service unless there is one with a local socket too, and the
 `git-reflector` commands the app offers to copy are to be run where the reflector is. When the
-connection drops the app logs in again, less and less often, up to once a minute.
-ssh ends with the app.
+connection drops the app logs in again, less and less often, up to once a minute. While it holds
+and no reflector answers over it, the app logs in anew now and then all the same, in case the
+control socket is elsewhere by now. ssh ends with the app.
 
 ## Without a reflector
 
@@ -237,10 +238,12 @@ That is the scheme's Test action, Command-U in Xcode, and it runs three sets of 
 - **The UI's** (`GitReflectorUITests`): the app itself, started against the mock reflector and
   used as a user would, down to what the reflector was then asked.
 
-No test needs a reflector, or leaves the settings of the app as you use it changed. Nor does one
-bring up an editor, but for the one that opens a file of its own in TextEdit, and quits it: started with `GIT_REFLECTOR_EDITOR_LOG` set to a file's path, as the UI tests
-start it, the app writes there which app "Open in Editor" would have opened the file in, and
-opens none. A command is run all the same, and the tests' own only write a file.
+No test needs a reflector, or reads or changes the settings of the app as you use it: the UI
+tests start it with `GIT_REFLECTOR_SETTINGS` set, a name to keep settings of their own under.
+Nor does one bring up an editor, but for the one that opens a file of its own in TextEdit, and
+quits it: started with `GIT_REFLECTOR_EDITOR_LOG` set to a file's path, as the UI tests start it,
+the app writes there which app "Open in Editor" would have opened the file in, and opens none. A
+command is run all the same, and the tests' own only write a file.
 
 Nor does a test touch the reflector you have as a service. The unit tests have a launchd and a
 git-reflector of their own that only write down what they were asked; the UI tests start the
@@ -254,23 +257,27 @@ ssh reads in place of your own configuration.
 
 For a reflector that really is on another machine there is `Scripts/test-remote`. It starts
 Debian in [QEMU](https://www.qemu.org) (`brew install qemu`), installs a git-reflector release
-there as a service, and runs `AnotherMachine` of the app's tests against it: the way there, a client that asks and is
-answered, a reflector that restarts, a machine that falls silent. The first run downloads some
-400 MB; after that it takes about three minutes. Other runs pass these tests over.
+there as a service, and runs `AnotherMachine` of the app's tests against it: the way there, a
+client that asks and is answered, a reflector that restarts, a machine that falls silent. The
+first run downloads some 400 MB; after that it takes about three minutes. Other runs pass these
+tests over.
 
 ### Pictures of the panes
 
 `GitReflectorTests/Snapshots` has a picture of each pane that has something in it, and a test
 fails when a pane no longer looks like its picture. The empty panes have none: their layout is
-the system's, and it moves between versions of macOS. What it looks like then is attached to the test's result, and kept in
-the temporary directory, at a path the failure names. After a change that is meant to show, make
+the system's, and it moves between versions of macOS. What it looks like then is attached to the
+test's result, and kept in the temporary directory, at a path the failure names.
+
+The pictures are of the macOS that `Snapshots/macOS.txt` names, and count there alone: on any
+other the test is skipped, and says so. After a change that is meant to show, make
 the pictures again and look at what changed in them:
 
 ```bash
 TEST_RUNNER_SNAPSHOT_RECORD=1 xcodebuild test -project GitReflector.xcodeproj -scheme GitReflector -destination 'platform=macOS' -derivedDataPath build -only-testing:GitReflectorTests
 ```
 
-The pictures are made by the machine that runs the tests, so another macOS can draw a letter's
+The pictures are made by the machine that runs the tests, and another one can draw a letter's
 edge differently. A small share of pixels may differ for that. If the pictures made on your Mac
 don't pass in CI, the ones CI made are in the `test-results` it keeps from a failed run.
 
@@ -305,7 +312,8 @@ shared or recorded, or in a Focus, and it puts two actions in a menu named Optio
 let the user have Allow alone instead, which gets a button.
 
 A panel of the app's own, over other windows, with Allow and Deny as buttons. macOS has no say
-in it.
+in it. When a prompt goes, the next one takes its place, so there, in the menu bar and in the
+window a click counts only once the prompts have held still for half a second.
 
 A Live Activity, which macOS 27.3 and later show by the menu bar: a capsule with the time
 left, which opens into the prompt with Allow and Deny. It is drawn by a widget extension inside

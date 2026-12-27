@@ -40,11 +40,13 @@ import Testing
         #expect(screen.says("Server 1"))
         // Two transfers of each are shown, under its name.
         #expect(screen.texts.filter { $0 == "dev-box · push" }.count == 2)
+        // The buttons are in the order of the prompts, so it is known whose the first one is.
+        let first = try #require(model.waitingPrompts.first)
+        let isMain = first.reflector.id == model.reflectors[0].id
+        let (asked, unasked) = isMain ? (harness.reflector, harness.other) : (harness.other, harness.reflector)
         try screen.press("Allow")
-        try await eventually {
-            harness.reflector.requests.contains("allow p1") || harness.other.requests.contains("allow p1")
-        }
-        #expect(harness.reflector.requests.contains("allow p1") != harness.other.requests.contains("allow p1"))
+        try await eventually { asked.requests.contains("allow p1") }
+        #expect(!unasked.requests.contains("allow p1"))
     }
 
     @Test func theMenuBarSumsManyUp() async throws {
@@ -83,7 +85,7 @@ import Testing
     @Test func theSwitcherSaysWhatIsWantedElsewhere() async throws {
         let harness = Harness()
         let model = try await several(5, in: harness)
-        let screen = show(ReflectorSwitcher(), of: model)
+        let screen = show(ReflectorSwitcher { _ in }, of: model)
         defer { screen.close() }
         try await screen.waits(for: "Prompts at 4 others")
         #expect(screen.says("Server 1"))
@@ -94,14 +96,13 @@ import Testing
     @Test func thePickerPicks() async throws {
         let harness = Harness()
         let model = try await several(5, in: harness)
-        let isDone = Box(false)
-        let screen = show(ReflectorPicker { isDone.value = true }, of: model)
+        let picked = Box<String?>(nil)
+        let screen = show(ReflectorPicker { picked.value = $0?.title }, of: model)
         defer { screen.close() }
         try await screen.waits(for: "Server 5")
         let row = try #require(screen.texts.first { $0.contains("Server 4") })
         try screen.press(row)
-        #expect(model.selected.title == "Server 4")
-        #expect(isDone.value)
+        #expect(picked.value == "Server 4")
     }
 
     @Test func aRowOfTheSidebarPicksItsReflector() async throws {

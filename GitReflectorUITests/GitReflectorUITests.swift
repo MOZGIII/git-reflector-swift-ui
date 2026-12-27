@@ -6,8 +6,9 @@ import XCTest
 nonisolated final class GitReflectorUITests: XCTestCase {
     nonisolated(unsafe) private var reflector: MockReflector!
     nonisolated(unsafe) private var app: XCUIApplication!
-    /// The settings the user has for the app, to give back when a test is over.
-    nonisolated(unsafe) private var settings: [String: Any]?
+    /// What macOS keeps of the app's windows, to give back when a test is over. The app's settings
+    /// are the tests' own: see `TestSettings`.
+    nonisolated(unsafe) private var windows: [String: Any]?
     private static let appIdentifier = "com.github.mozgiii.git-reflector-swift-ui"
     /// Where the app writes which app it would have opened a file in, and opens none.
     nonisolated(unsafe) private var editorLog: URL!
@@ -19,11 +20,11 @@ nonisolated final class GitReflectorUITests: XCTestCase {
             socketPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).sock", state: MockReflector.scene())
         try reflector.start()
         app = XCUIApplication()
-        settings = UserDefaults.standard.persistentDomain(forName: Self.appIdentifier)
+        windows = UserDefaults.standard.persistentDomain(forName: Self.appIdentifier)
+        TestSettings.use(in: app)
         editorLog = URL(fileURLWithPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).editors")
         app.launchEnvironment["GIT_REFLECTOR_EDITOR_LOG"] = editorLog.path
-        // Given like this the settings are for this run alone, and the user's own stay. What a
-        // test changes in the app is kept though, so tearDown puts back what was there.
+        // Given like this a setting is for one run of the app, whatever a test changes it to.
         app.launchArguments = [
             "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>", "-notifiesOfPrompts", "<false/>",
             "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>",
@@ -35,11 +36,37 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         app?.terminate()
         reflector?.stop()
         if let editorLog { try? FileManager.default.removeItem(at: editorLog) }
-        if let settings {
-            UserDefaults.standard.setPersistentDomain(settings, forName: Self.appIdentifier)
+        TestSettings.clear()
+        if let windows {
+            UserDefaults.standard.setPersistentDomain(windows, forName: Self.appIdentifier)
         } else {
             UserDefaults.standard.removePersistentDomain(forName: Self.appIdentifier)
         }
+    }
+
+    /// The list changes under an open popover, as it does with clients that try again and again:
+    /// the popover stays, with what was typed in it.
+    @MainActor func testKeepsAPopoverOpenWhileTheListChanges() {
+        app.launch()
+        open("Access Refusals")
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/secrets"].waitForExistence(timeout: 10))
+        app.buttons["Allow…"].firstMatch.click()
+        let credential = app.textFields["Upstream credential"]
+        XCTAssertTrue(credential.waitForExistence(timeout: 5))
+        credential.click()
+        credential.typeText("half a na")
+        reflector.change([
+            "type": "access_refusal_seen", "id": "r2",
+            "access_refusal": MockReflector.accessRefusal(
+                identity: "dev-box", repository: "git@github.com:myorg/backend", reason: "not_allowed", write: true,
+                firstSeen: Int(Date.now.timeIntervalSince1970) - 5, lastSeen: Int(Date.now.timeIntervalSince1970)),
+        ])
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 5))
+        XCTAssertEqual(credential.value as? String, "half a na")
+        credential.typeText("me")
+        XCTAssertEqual(credential.value as? String, "half a name")
+        app.typeKey(.escape, modifierFlags: [])
+        wait("the popover to close") { !credential.exists }
     }
 
     /// What the rules refused, the command that would allow it, and the refusal forgotten.
@@ -965,11 +992,14 @@ nonisolated final class GitReflectorUITests: XCTestCase {
     }
 
     /// Nothing else on the Mac can answer by opening a link of its own making.
-    @MainActor func testTakesNoAnswerFromALinkThatIsntItsOwn() throws {
+    @MainActor func testTakesNoAnswerFromALinkThatIsntItsOwn() async throws {
         try launchShowingLiveActivities()
         XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
-        NSWorkspace.shared.open(
-            URL(string: "git-reflector-swift-ui://answer?prompt=main/p1&answer=allow&token=guessed")!)
+        let link = URL(
+            string: "git-reflector-swift-ui://answer?prompt=main/\(reflector.run)/p1&answer=allow&token=guessed")!
+        try await NSWorkspace.shared.open(link, configuration: NSWorkspace.OpenConfiguration())
+        // Long enough for the link to get to the app, and for an answer to get to the reflector.
+        try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(reflector.requests.filter { $0.contains("answer") }, [])
         XCTAssertTrue(liveActivity.exists)
     }
@@ -1043,13 +1073,15 @@ nonisolated final class GitReflectorUITests: XCTestCase {
 
     /// The real thing: macOS takes the app as a login item, remembers it past the app's quitting,
     /// and gives it up again.
-    @MainActor func testStartsAtLoginWhenToldTo() {
+    @MainActor func testStartsAtLoginWhenToldTo() throws {
         app.launch()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
         openSettings("General")
         XCTAssertTrue(app.staticTexts["Start at login"].waitForExistence(timeout: 5))
         let toggle = app.checkBoxes["Start at login"]
         func isOn() -> Bool { "\(toggle.value ?? "")" == "1" }
+        // What the user has set for the app they have installed is theirs.
+        try XCTSkipIf(isOn(), "The app starts at login on this Mac already")
         // Whatever happens below, the Mac isn't left starting a test's build at login.
         addTeardownBlock { @MainActor in
             if self.app.state == .notRunning { self.app.launch() }
@@ -1057,7 +1089,6 @@ nonisolated final class GitReflectorUITests: XCTestCase {
             self.openSettings("General")
             if toggle.waitForExistence(timeout: 5), isOn() { toggle.click() }
         }
-        XCTAssertFalse(isOn(), "the app starts at login before it was told to")
 
         toggle.click()
         wait("macOS to take the app as a login item") { isOn() }
@@ -1086,6 +1117,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.appleEvent = event
         configuration.arguments = app.launchArguments
+        configuration.environment = app.launchEnvironment
         configuration.activates = false
         // Opened from here the app gets this process's environment, and with XCTest's own in it it
         // would take itself for the host of the unit tests, which stays off the reflector.
@@ -1202,7 +1234,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         // the version that knew of one reflector kept it.
         app.launchArguments.removeFirst(2)
         XCTAssertFalse(app.launchArguments.contains("-socketPath"))
-        UserDefaults.standard.setPersistentDomain(["socketPath": reflector.socketPath], forName: Self.appIdentifier)
+        TestSettings.set(["socketPath": reflector.socketPath])
 
         app.launch()
         XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
@@ -1340,6 +1372,14 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Connected to Server 15"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/service-14"].exists)
         XCTAssertFalse(search.exists)
+
+        // The Service pane is this Mac's, and gives way to a reflector that is picked.
+        open("Service")
+        wait("the Service pane") { !self.app.staticTexts["git@github.com:myorg/service-14"].exists }
+        switcher.click()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("Server 14\r")
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/service-13"].waitForExistence(timeout: 5))
 
         // What the menu bar opens ends above the bottom of the screen.
         openMenu()

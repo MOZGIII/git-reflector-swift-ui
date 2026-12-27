@@ -81,6 +81,11 @@ struct MenuBarView: View {
             }
         }
 
+        if let failure = model.actionError {
+            Divider()
+            FailureRow(failure: failure)
+        }
+
         if model.hasManyReflectors {
             MenuSummary()
         } else {
@@ -233,10 +238,11 @@ private struct MenuPrompt: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(prompt.identity) wants to \(prompt.service.verb)")
                 .font(.callout.weight(.semibold))
-            Text(prompt.repository)
+            AskedRepository(repository: prompt.repository)
                 .font(.callout.monospaced())
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Text("From \(prompt.peer)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             if let label = model.label(of: waiting.reflector) {
                 Text(label)
                     .font(.caption)
@@ -249,10 +255,11 @@ private struct MenuPrompt: View {
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                 Spacer()
-                Button("Deny", role: .destructive) { waiting.answer(.deny) }
-                Button("Allow") { waiting.answer(.allow) }
+                Button("Deny", role: .destructive) { waiting.click(.deny) }
+                Button("Allow") { waiting.click(.allow) }
                     .buttonStyle(.borderedProminent)
             }
+            .disabled(waiting.isAnswered)
         }
     }
 }

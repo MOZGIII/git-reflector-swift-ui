@@ -19,11 +19,11 @@ struct MainWindow: View {
                 if model.reflectors.count > 1 {
                     Section("Reflectors") {
                         if model.hasManyReflectors {
-                            ReflectorSwitcher()
+                            ReflectorSwitcher(select: show)
                         } else {
                             ForEach(model.reflectors) { one in
                                 SidebarReflector(reflector: one, isSelected: one.id == reflector.id) {
-                                    model.selectedID = one.id
+                                    show(one)
                                 }
                             }
                         }
@@ -108,6 +108,13 @@ struct MainWindow: View {
             message: { Text(model.editorError ?? "") })
     }
 
+    /// Has the window show a reflector. The Service pane shows this Mac's, whichever is picked, so
+    /// it makes room.
+    private func show(_ reflector: Reflector) {
+        model.selectedID = reflector.id
+        if pane == .service { pane = .activity }
+    }
+
     @ViewBuilder
     private func detail(_ state: ReflectorState) -> some View {
         switch pane ?? .activity {
@@ -158,6 +165,7 @@ struct SidebarReflector: View {
 /// on the others when they want one. A click opens the list to pick another from.
 struct ReflectorSwitcher: View {
     @Environment(AppModel.self) private var model
+    var select: (Reflector) -> Void
     @State private var isPicking = false
 
     var body: some View {
@@ -181,7 +189,10 @@ struct ReflectorSwitcher: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("reflector-switcher")
         .popover(isPresented: $isPicking, arrowEdge: .trailing) {
-            ReflectorPicker { isPicking = false }
+            ReflectorPicker { picked in
+                isPicking = false
+                if let picked { select(picked) }
+            }
         }
     }
 
@@ -197,16 +208,29 @@ struct ReflectorSwitcher: View {
 /// The reflectors to pick from, those that match what is typed.
 struct ReflectorPicker: View {
     @Environment(AppModel.self) private var model
-    var done: () -> Void
+    /// What to do with the one that was picked, or with none when the user leaves it as it is.
+    var done: (Reflector?) -> Void
     @State private var search = ""
     @FocusState private var isSearching: Bool
 
-    private var matching: [Reflector] {
+    private var matching: [Reflector] { Self.matching(search, among: model.reflectors) }
+
+    /// Those with the words in their name, and after them those with the words only in where they
+    /// are: a path or a host may have them by chance.
+    static func matching(_ search: String, among reflectors: [Reflector]) -> [Reflector] {
         let search = search.trimmingCharacters(in: .whitespaces)
-        guard !search.isEmpty else { return model.reflectors }
-        return model.reflectors.filter {
-            $0.title.localizedCaseInsensitiveContains(search) || $0.location.localizedCaseInsensitiveContains(search)
-        }
+        guard !search.isEmpty else { return reflectors }
+        let named = reflectors.filter { $0.title.localizedCaseInsensitiveContains(search) }
+        return named
+            + reflectors.filter { reflector in
+                reflector.location.localizedCaseInsensitiveContains(search)
+                    && !named.contains { $0.id == reflector.id }
+            }
+    }
+
+    /// The one Return picks: none before anything is typed.
+    static func picked(by search: String, among reflectors: [Reflector]) -> Reflector? {
+        search.trimmingCharacters(in: .whitespaces).isEmpty ? nil : matching(search, among: reflectors).first
     }
 
     var body: some View {
@@ -215,7 +239,14 @@ struct ReflectorPicker: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($isSearching)
                 // Those that match by now: Return can come before the list is drawn again.
-                .onSubmit { if let first = matching.first { pick(first) } }
+                .onSubmit {
+                    // What is typed and matches nothing is there to be changed.
+                    if let picked = Self.picked(by: search, among: model.reflectors) {
+                        done(picked)
+                    } else if matching.count == model.reflectors.count {
+                        done(nil)
+                    }
+                }
                 .padding(10)
             Divider()
             ScrollViewReader { scroll in
@@ -223,7 +254,7 @@ struct ReflectorPicker: View {
                     LazyVStack(spacing: 0) {
                         ForEach(matching) { reflector in
                             PickerRow(reflector: reflector, isSelected: reflector.id == model.selected.id) {
-                                pick(reflector)
+                                done(reflector)
                             }
                         }
                     }
@@ -241,10 +272,6 @@ struct ReflectorPicker: View {
         .onAppear { isSearching = true }
     }
 
-    private func pick(_ reflector: Reflector) {
-        model.selectedID = reflector.id
-        done()
-    }
 }
 
 private struct PickerRow: View {

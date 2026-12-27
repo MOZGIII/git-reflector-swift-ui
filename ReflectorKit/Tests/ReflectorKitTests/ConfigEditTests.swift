@@ -116,6 +116,8 @@ import Testing
             try turnedOn("listen = \"x\"\r\n\r\n[hosts]\r\n")
                 == "listen = \"x\"\r\ncontrol_socket = true\r\n\r\n[hosts]\r\n")
         #expect(try turnedOn("# control_socket = true\r\n") == "control_socket = true\r\n")
+        #expect(try turnedOn("control_socket = false\r\n") == "control_socket = true\r\n")
+        #expect(try ConfigEdit.turningOnControlSocket(in: "control_socket = true\r\n") == .alreadyOn)
     }
 
     @Test func refusesAValueItDoesntKnow() {

@@ -136,6 +136,37 @@ import Testing
         }
     }
 
+    /// Dragged off what it covers, it stays there whatever goes on at the reflector, and only
+    /// makes room for what it has to say. The next time it shows it is back in its place.
+    @Test func staysWhereItWasDragged() async throws {
+        let harness = harness()
+        let model = try await harness.connectedModel()
+        let controller = PromptPanelController(model: model) { Self.screen }
+        defer { controller.panel.close() }
+        try await eventually { controller.panel.isVisible }
+        let panel = controller.panel
+        let place = panel.frame
+        panel.setFrameOrigin(CGPoint(x: place.minX - 100, y: place.minY - 50))
+        let dragged = panel.frame
+
+        harness.reflector.send(Fixture.transferEnded("t1", revision: 2))
+        try await eventually { model.transfers.count == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(panel.frame == dragged)
+
+        harness.reflector.send(Fixture.promptOpened("p2", revision: 3))
+        try await eventually { panel.frame.height > dragged.height }
+        #expect(panel.frame.minX == dragged.minX)
+        #expect(panel.frame.maxY == dragged.maxY)
+
+        harness.reflector.send(Fixture.promptClosed("p1", revision: 4))
+        harness.reflector.send(Fixture.promptClosed("p2", revision: 5))
+        try await eventually { !panel.isVisible }
+        harness.reflector.send(Fixture.promptOpened("p3", revision: 6))
+        try await eventually { panel.isVisible }
+        #expect(panel.frame == PromptPanelPlace.topRight.frame(of: panel.frame.size, on: Self.screen))
+    }
+
     @Test func growsWithThePromptsUpToAFew() async throws {
         let harness = harness()
         let model = try await harness.connectedModel()

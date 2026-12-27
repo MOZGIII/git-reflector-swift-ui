@@ -178,10 +178,10 @@ nonisolated final class Answers: @unchecked Sendable {
         try await eventually { harness.reflector.streams.count == 1 }
         harness.reflector.send(Fixture.snapshot())
         try await eventually { model.isConnected }
-        try await eventually { center.events.contains("deliver main/p1") }
+        try await eventually { center.events.contains("deliver main/one/p1") }
         #expect(center.events.first == "ask")
 
-        made.value?.received(action: "deny", onNotification: "main/p1")
+        made.value?.received(action: "deny", onNotification: "main/one/p1")
         try await eventually { harness.reflector.requests.contains("deny p1") }
     }
 
@@ -529,10 +529,15 @@ nonisolated final class Answers: @unchecked Sendable {
         let harness = Harness()
         let model = try await harness.connectedModel()
         try await eventually { harness.notifier.events.contains("post p1") }
+        harness.reflector.send(Fixture.unknownKeySeen("k2", revision: 2))
+        try await eventually { harness.notifier.events.contains("notice key/k2") }
         let before = harness.notifier.clearings
 
         model.notifiesOfPrompts = false
-        #expect(harness.notifier.clearings == before + 1)
+        #expect(harness.notifier.events.last == "withdraw p1")
+        // Unknown keys and refusals have switches of their own.
+        #expect(harness.notifier.clearings == before)
+        #expect(!harness.notifier.events.contains("withdraw key/k2"))
     }
 
     /// Another socket is another reflector, and no longer answering prompts ends them all.
@@ -579,12 +584,12 @@ nonisolated final class Answers: @unchecked Sendable {
         #expect(model.notices.map(\.pane) == [.refusals, .unknownKeys])
         #expect(model.notices.map(\.notice.symbol) == ["nosign", "key"])
 
-        model.dismiss(notice: "main/key/k2")
+        model.dismiss(notice: "main/one/key/k2")
         #expect(model.notices.map { FirstReflector.short($0.id) } == ["refusal/r3"])
         #expect(harness.notifier.events.contains("withdraw key/k2"))
         #expect(model.requestedPane == nil)
 
-        model.show(notice: "main/refusal/r3")
+        model.show(notice: "main/one/refusal/r3")
         #expect(model.notices.isEmpty)
         #expect(model.requestedPane == .refusals)
         #expect(harness.notifier.events.contains("withdraw refusal/r3"))
@@ -609,8 +614,8 @@ nonisolated final class Answers: @unchecked Sendable {
         #expect(model.panelNotices.map { FirstReflector.short($0.id) } == ["refusal/r3"])
         model.unknownKeyNotices.inPanel = true
         #expect(model.panelNotices.map { FirstReflector.short($0.id) } == ["refusal/r3", "key/k2"])
-        model.dismiss(notice: "main/key/k2")
-        model.dismiss(notice: "main/refusal/r3")
+        model.dismiss(notice: "main/one/key/k2")
+        model.dismiss(notice: "main/one/refusal/r3")
         #expect(!model.promptPanelIsWanted)
 
         model.refusalNotices.liveActivitySeconds = 300
@@ -629,7 +634,7 @@ nonisolated final class Answers: @unchecked Sendable {
 
         harness.reflector.send(Fixture.accessRefusalSeen("r3", revision: 2))
         try await eventually { controller.panel.isVisible }
-        model.dismiss(notice: "main/refusal/r3")
+        model.dismiss(notice: "main/one/refusal/r3")
         try await eventually { !controller.panel.isVisible }
     }
 
@@ -647,7 +652,7 @@ nonisolated final class Answers: @unchecked Sendable {
         harness.reflector.send(Fixture.unknownKeySeen("k4", revision: 4))
         try await eventually { harness.activities.events.contains("show key/k4") }
 
-        model.dismiss(notice: "main/key/k4")
+        model.dismiss(notice: "main/one/key/k4")
         #expect(harness.activities.events.last == "end key/k4")
         // Turned off, each of them ends, and no prompt's with them.
         model.refusalNotices.asLiveActivity = false
@@ -706,18 +711,20 @@ nonisolated final class Answers: @unchecked Sendable {
         let harness = Harness()
         let model = try await told(harness)
 
-        let dismiss = PromptActivityLink.url(notice: "main/key/k2", shows: false, token: model.activityToken)
-        #expect(dismiss.absoluteString.hasPrefix("git-reflector-swift-ui://notice?name=main/key/k2&do=dismiss&token="))
+        let dismiss = PromptActivityLink.url(notice: "main/one/key/k2", shows: false, token: model.activityToken)
+        #expect(
+            dismiss.absoluteString.hasPrefix("git-reflector-swift-ui://notice?name=main/one/key/k2&do=dismiss&token="))
         // Put away from where the user is: the app stays behind.
         #expect(model.open(dismiss))
         #expect(model.notices.map { FirstReflector.short($0.id) } == ["refusal/r3"])
 
         // Without this run's token it is nobody's.
-        #expect(!model.open(PromptActivityLink.url(notice: "main/refusal/r3", shows: true, token: "guess")))
+        #expect(!model.open(PromptActivityLink.url(notice: "main/one/refusal/r3", shows: true, token: "guess")))
         #expect(model.notices.count == 1 && model.requestedPane == nil)
 
         // Shown, the app comes to the front.
-        #expect(!model.open(PromptActivityLink.url(notice: "main/refusal/r3", shows: true, token: model.activityToken)))
+        #expect(
+            !model.open(PromptActivityLink.url(notice: "main/one/refusal/r3", shows: true, token: model.activityToken)))
         #expect(model.notices.isEmpty && model.requestedPane == .refusals)
     }
 
@@ -735,8 +742,8 @@ nonisolated final class Answers: @unchecked Sendable {
         for number in 1...(AppModel.noticeLimit + 3) {
             harness.reflector.send(Fixture.unknownKeySeen("n\(number)", revision: number + 1))
         }
-        try await eventually { model.notices.first?.id == "main/key/n\(AppModel.noticeLimit + 3)" }
+        try await eventually { model.notices.first?.id == "main/one/key/n\(AppModel.noticeLimit + 3)" }
         #expect(model.notices.count == AppModel.noticeLimit)
-        #expect(model.notices.last?.id == "main/key/n4")
+        #expect(model.notices.last?.id == "main/one/key/n4")
     }
 }

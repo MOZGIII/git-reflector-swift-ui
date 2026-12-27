@@ -17,8 +17,58 @@ final class AppModel {
     }
     var selected: Reflector { reflectors.first { $0.id == selectedID } ?? reflectors[0] }
 
-    /// What went wrong with the last thing asked of a reflector, for an alert.
-    var actionError: String?
+    /// What went wrong with the last thing asked of a reflector, until the user has read it or it
+    /// is old. The main window has an alert for it, and the menu bar item a line.
+    var actionError: String? {
+        didSet {
+            guard actionError == nil, oldValue != nil else { return }
+            showsFailureInPanel = false
+            notifier?.withdraw(id: Self.failureName)
+        }
+    }
+    /// Whether the panel says it too: with the main window closed the alert is nowhere.
+    private(set) var showsFailureInPanel = false
+    private static let failureName = "failure"
+    /// How long something that went wrong is worth telling.
+    static let failureLasts = Duration.seconds(300)
+    @ObservationIgnored private var failureCount = 0
+
+    /// Something asked of a reflector went wrong. The answer to a prompt is mostly given with the
+    /// main window closed, so then the user is told where they were asked.
+    func failed(_ message: String) {
+        failureCount += 1
+        let count = failureCount
+        actionError = message
+        if !environment.mainWindowIsOpen() {
+            if showsPromptPanel {
+                showsFailureInPanel = true
+                promptsMoved()
+            }
+            if notifiesOfPrompts {
+                notifier?.post(
+                    id: Self.failureName,
+                    notice: Notice(
+                        title: String(localized: "The reflector didn't do that"), subtitle: "", body: message,
+                        symbol: "exclamationmark.triangle"))
+            }
+        }
+        let timer = environment.timer
+        Task {
+            await timer(Self.failureLasts)
+            if count == failureCount { actionError = nil }
+        }
+    }
+
+    /// When the prompts last changed place, or others came or went beside them.
+    @ObservationIgnored private var promptsMovedAt: ContinuousClock.Instant?
+    /// How long a click after that may still be meant for what was there before.
+    static let settling = Duration.milliseconds(500)
+
+    func promptsMoved() { promptsMovedAt = environment.clock() }
+
+    var promptsAreStill: Bool {
+        promptsMovedAt.map { environment.clock() - $0 >= Self.settling } ?? true
+    }
     /// The reflector as a service of this user, as of when it was last looked at: `nil` until
     /// then.
     private(set) var service: ServiceState?
@@ -71,7 +121,12 @@ final class AppModel {
     var notifiesOfPrompts: Bool {
         didSet {
             defaults.set(notifiesOfPrompts, forKey: Keys.notifiesOfPrompts)
-            if notifiesOfPrompts { askToNotify() } else { notifier?.withdrawAll() }
+            if notifiesOfPrompts {
+                askToNotify()
+            } else {
+                // The prompts' alone: unknown keys and refusals have switches of their own.
+                for prompt in waitingPrompts { notifier?.withdraw(id: prompt.id) }
+            }
         }
     }
 
@@ -135,7 +190,10 @@ final class AppModel {
     }
 
     /// The latest first. More than a screenful is of no use, so the oldest go.
-    private(set) var notices: [PendingNotice] = []
+    private(set) var notices: [PendingNotice] = [] {
+        // They are in the panel with the prompts.
+        didSet { if notices != oldValue { promptsMoved() } }
+    }
     static let noticeLimit = 20
 
     /// Those of them the panel is to show.
@@ -199,7 +257,7 @@ final class AppModel {
                     for prompt in waitingPrompts { showLiveActivity(of: prompt) }
                 }
             } else {
-                activities?.endAll()
+                for prompt in waitingPrompts { activities?.end(id: prompt.id) }
                 liveActivityFailure = nil
             }
         }
@@ -221,7 +279,12 @@ final class AppModel {
 
     /// There is something for the panel to show, and the user wants it shown.
     var promptPanelIsWanted: Bool {
-        promptsShowInPanel || noticesShowInPanel
+        promptsShowInPanel || noticesShowInPanel || showsFailureInPanel
+    }
+
+    /// Whether anything is set to show in the panel, whether there is any of it now or not.
+    var usesPromptPanel: Bool {
+        answersPrompts && showsPromptPanel || unknownKeyNotices.inPanel || refusalNotices.inPanel
     }
 
     var promptsShowInPanel: Bool { answersPrompts && showsPromptPanel && !waitingPrompts.isEmpty }
@@ -316,7 +379,7 @@ final class AppModel {
     struct Environment {
         /// The client for the socket at a path.
         var client: (_ socketPath: String) -> any ControlAPI = {
-            ControlClient(socketPath: ($0 as NSString).expandingTildeInPath)
+            ControlClient(socketPath: $0)
         }
         /// Makes the way to a reflector on another machine.
         var openTunnel: (RemoteReflector) async throws -> any ReflectorTunnel = { try await SSHTunnel.open($0) }
@@ -338,6 +401,12 @@ final class AppModel {
         /// Waits out the time a Live Activity of a notice stays.
         var timer: (Duration) async -> Void = { try? await Task.sleep(for: $0) }
         var now: () -> Date = { .now }
+        /// What short times are measured with.
+        var clock: () -> ContinuousClock.Instant = { .now }
+        /// Whether the user has the main window open, on the screen or minimized.
+        var mainWindowIsOpen: () -> Bool = {
+            NSApp.windows.contains { AppDelegate.isMain($0) && ($0.isVisible || $0.isMiniaturized) }
+        }
         var editor = EditorLauncher.ofThisMac
         var service = ServiceHost.ofThisMac
         /// Opens a file as Finder would.
@@ -356,7 +425,7 @@ final class AppModel {
         }
         // Nothing set up yet, or set up by a version that knew of one reflector.
         var place = ReflectorPlace.here(
-            socketPath: defaults.string(forKey: Keys.socketPath) ?? ControlClient.defaultSocketPath)
+            at: defaults.string(forKey: Keys.socketPath) ?? ControlClient.defaultSocketPath)
         if named == nil, defaults.bool(forKey: Keys.connectsOverSSH),
             let destination = defaults.string(forKey: Keys.sshDestination), !destination.isEmpty
         {
@@ -433,7 +502,10 @@ final class AppModel {
         /// Its name among those of all reflectors.
         var id: String { reflector.name(of: prompt.id) }
 
-        func answer(_ answer: PromptAnswer) { reflector.answer(prompt: prompt.id, answer) }
+        /// Whether it was answered, and the reflector is yet to say that it is closed.
+        var isAnswered: Bool { reflector.answered.contains(prompt.id) }
+
+        func click(_ answer: PromptAnswer) { reflector.click(answer, onPrompt: prompt.id) }
     }
 
     /// The prompts that wait at any reflector, in the order they were asked.
@@ -484,11 +556,14 @@ final class AppModel {
         label(of: reflector).map { "\($0) · \(text)" } ?? text
     }
 
-    /// Whose a name is, and what that reflector knows it by.
+    /// Whose a name is, and what that reflector knows it by. A name from an earlier run of the
+    /// reflector is nobody's: there may be something else by that name in this one.
     private func find(_ name: String) -> (Reflector, String)? {
-        let parts = name.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2, let reflector = reflectors.first(where: { $0.id == parts[0] }) else { return nil }
-        return (reflector, String(parts[1]))
+        let parts = name.split(separator: "/", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3, let reflector = reflectors.first(where: { $0.id == parts[0] }),
+            reflector.run == parts[1]
+        else { return nil }
+        return (reflector, String(parts[2]))
     }
 
     private func answer(_ name: String, _ answer: PromptAnswer) {
@@ -817,7 +892,18 @@ final class AppModel {
     /// Takes back all that told of a reflector's, and of no other's.
     func takeBackAll(of reflector: Reflector) {
         notices.removeAll { $0.reflector == reflector.id }
-        for name in told where name.hasPrefix(reflector.name(of: "")) { takeBack(name) }
+        for name in told where name.hasPrefix("\(reflector.id)/") { takeBack(name) }
+    }
+
+    /// Takes back the notices of a reflector that has started anew: it knows nothing of them.
+    func dropNotices(of reflector: Reflector) {
+        for pending in notices where pending.reflector == reflector.id { dismiss(notice: pending.id) }
+    }
+
+    /// Ends the Live Activities before the app quits. Their buttons would answer nothing after.
+    /// - Returns: what to wait for, if there may be any.
+    func endLiveActivities() -> Task<Void, Never>? {
+        told.isEmpty ? nil : activities?.endAll()
     }
 
     /// Something new the user may want to hear of: it goes wherever they asked for it.

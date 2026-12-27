@@ -52,11 +52,51 @@ struct PromptPanelView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            if model.showsFailureInPanel, let failure = model.actionError {
+                if !prompts.isEmpty || !notices.isEmpty { Divider() }
+                FailureRow(failure: failure)
+            }
         }
         .padding(14)
         .frame(width: Self.width, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.separator))
+    }
+}
+
+/// What went wrong with an answer, for where the main window's alert may not be seen.
+struct FailureRow: View {
+    @Environment(AppModel.self) private var model
+    var failure: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("The reflector didn't do that").font(.callout.weight(.semibold))
+                Text(failure)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(6)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Dismiss") { model.actionError = nil }
+        }
+    }
+}
+
+/// The repository a prompt is about, all of it: two that differ in a part that is cut out would
+/// look the same beside a button that allows one of them.
+struct AskedRepository: View {
+    var repository: String
+
+    var body: some View {
+        Text(repository)
+            .lineLimit(6)
+            .truncationMode(.middle)
+            .fixedSize(horizontal: false, vertical: true)
+            .help(repository)
     }
 }
 
@@ -73,10 +113,8 @@ struct PromptPanelRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(prompt.identity) wants to \(prompt.service.verb)")
                     .font(.headline)
-                Text(prompt.repository)
+                AskedRepository(repository: prompt.repository)
                     .font(.callout.monospaced())
-                    .lineLimit(1)
-                    .truncationMode(.middle)
                 if let label = model.label(of: waiting.reflector) {
                     Text(label)
                         .font(.caption.weight(.semibold))
@@ -94,17 +132,18 @@ struct PromptPanelRow: View {
             Spacer(minLength: 8)
             VStack(spacing: 6) {
                 Button {
-                    waiting.answer(.allow)
+                    waiting.click(.allow)
                 } label: {
                     Text("Allow").frame(width: 48)
                 }
                 .buttonStyle(.borderedProminent)
                 Button(role: .destructive) {
-                    waiting.answer(.deny)
+                    waiting.click(.deny)
                 } label: {
                     Text("Deny").frame(width: 48)
                 }
             }
+            .disabled(waiting.isAnswered)
         }
     }
 }
@@ -173,6 +212,8 @@ final class PromptPanelController {
     private let screen: () -> CGRect
     let panel: NSPanel
     private let hosting: NSHostingView<AnyView>
+    /// The panel as it was last put on the screen, while it shows.
+    private var shown: (place: PromptPanelPlace, screen: CGRect, frame: CGRect)?
 
     init(model: AppModel, screen: @escaping () -> CGRect = { NSScreen.main?.visibleFrame ?? .zero }) {
         self.model = model
@@ -200,21 +241,44 @@ final class PromptPanelController {
     private func follow() {
         withObservationTracking {
             update(
-                wanted: model.promptPanelIsWanted, count: model.waitingPrompts.count + model.panelNotices.count,
+                wanted: model.promptPanelIsWanted,
+                // What it says is all of these: its size may change with any.
+                saying: (model.waitingPrompts.map(\.id), model.panelNotices, model.actionError),
                 place: model.promptPanelPlace)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
     }
 
-    private func update(wanted: Bool, count: Int, place: PromptPanelPlace) {
+    private func update(
+        wanted: Bool, saying _: ([String], [AppModel.PendingNotice], String?), place: PromptPanelPlace
+    ) {
         guard wanted else {
+            shown = nil
             panel.orderOut(nil)
             return
         }
         hosting.layoutSubtreeIfNeeded()
-        panel.setFrame(place.frame(of: hosting.fittingSize, on: screen()), display: true)
+        let size = hosting.fittingSize
+        if let shown, shown.place == place {
+            // Where the user has dragged it, if they have. It moves only to make room for what it
+            // has to say, on the screen it came up on.
+            if shown.frame.size != size {
+                // By its top, which stays when the window grows with what is in it by itself.
+                let dragged = CGVector(
+                    dx: panel.frame.minX - shown.frame.minX, dy: panel.frame.maxY - shown.frame.maxY)
+                put(place, size, on: shown.screen, dragged: dragged)
+            }
+        } else {
+            put(place, size, on: screen())
+        }
         // In front of all, and without taking the keys from the app the user is in.
         panel.orderFrontRegardless()
+    }
+
+    private func put(_ place: PromptPanelPlace, _ size: CGSize, on screen: CGRect, dragged: CGVector = .zero) {
+        let frame = place.frame(of: size, on: screen)
+        shown = (place, screen, frame)
+        panel.setFrame(frame.offsetBy(dx: dragged.dx, dy: dragged.dy), display: true)
     }
 }

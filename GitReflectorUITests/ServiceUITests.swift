@@ -10,7 +10,7 @@ nonisolated final class ServiceUITests: XCTestCase {
     nonisolated(unsafe) private var reflector: MockReflector!
     nonisolated(unsafe) private var app: XCUIApplication!
     nonisolated(unsafe) private var folder: URL!
-    nonisolated(unsafe) private var settings: [String: Any]?
+    nonisolated(unsafe) private var windows: [String: Any]?
 
     private var config: URL { folder.appending(path: "config.toml") }
     private var agent: URL { folder.appending(path: "git-reflector.plist") }
@@ -77,7 +77,8 @@ nonisolated final class ServiceUITests: XCTestCase {
         state["settings"] = MockReflector.settings(configFile: config.path)
         reflector = MockReflector(socketPath: folder.appending(path: "c.sock").path, state: state)
         app = XCUIApplication()
-        settings = UserDefaults.standard.persistentDomain(forName: Self.appIdentifier)
+        windows = UserDefaults.standard.persistentDomain(forName: Self.appIdentifier)
+        TestSettings.use(in: app)
         app.launchEnvironment["GIT_REFLECTOR_SERVICE_PROGRAM"] = folder.appending(path: "git-reflector").path
         app.launchEnvironment["GIT_REFLECTOR_SERVICE_LAUNCHCTL"] = folder.appending(path: "launchctl").path
         app.launchEnvironment["GIT_REFLECTOR_SERVICE_AGENT"] = agent.path
@@ -93,8 +94,9 @@ nonisolated final class ServiceUITests: XCTestCase {
         app?.terminate()
         reflector?.stop()
         if let folder { try? FileManager.default.removeItem(at: folder) }
-        if let settings {
-            UserDefaults.standard.setPersistentDomain(settings, forName: Self.appIdentifier)
+        TestSettings.clear()
+        if let windows {
+            UserDefaults.standard.setPersistentDomain(windows, forName: Self.appIdentifier)
         } else {
             UserDefaults.standard.removePersistentDomain(forName: Self.appIdentifier)
         }

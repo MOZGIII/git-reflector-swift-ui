@@ -121,6 +121,8 @@ public struct ControlClient: ControlAPI {
             case .end: break
             }
         }
+        // The events of a task that was cancelled just end, which is no answer.
+        try Task.checkCancellation()
         guard (200..<300).contains(status) else { throw Self.error(status: status, body: body) }
         return body
     }

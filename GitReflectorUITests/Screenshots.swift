@@ -30,7 +30,7 @@ nonisolated final class Screenshots: XCTestCase {
         guard let folder = ProcessInfo.processInfo.environment["SCREENSHOTS_DIR"], !folder.isEmpty else {
             throw XCTSkip("Scripts/screenshot takes the pictures")
         }
-        // The settings the user has for the app, to give back: where its window is, is one.
+        // What macOS keeps of the app's windows, to give back: where they are, for one.
         let settings = UserDefaults.standard.persistentDomain(forName: Self.appIdentifier)
         defer {
             if let settings {
@@ -61,6 +61,8 @@ nonisolated final class Screenshots: XCTestCase {
         defer { backdrop.close() }
 
         let app = XCUIApplication()
+        TestSettings.use(in: app)
+        defer { TestSettings.clear() }
         app.launchEnvironment["GIT_REFLECTOR_APPEARANCE"] = look.rawValue
         app.launchArguments = [
             "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>",

@@ -73,7 +73,8 @@ public final class MockSSHServer: @unchecked Sendable {
         """.write(to: configFile, atomically: true, encoding: .utf8)
     }
 
-    public func start() throws {
+    /// - Parameter forwards: whether it lets who logs in forward to a socket.
+    public func start(forwards: Bool = true) throws {
         let configuration = folder.appending(path: "sshd_config")
         try """
         ListenAddress 127.0.0.1
@@ -85,6 +86,7 @@ public final class MockSSHServer: @unchecked Sendable {
         UsePAM no
         PasswordAuthentication no
         KbdInteractiveAuthentication no
+        AllowStreamLocalForwarding \(forwards ? "yes" : "no")
         SetEnv HOME=\(home.path) XDG_RUNTIME_DIR=\(runtime.path)
 
         """.write(to: configuration, atomically: true, encoding: .utf8)

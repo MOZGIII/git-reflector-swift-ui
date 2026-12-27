@@ -78,18 +78,41 @@ nonisolated final class FakeReflector: ControlAPI, @unchecked Sendable {
     func forgetAccessRefusal(id: String) async throws { try record("forget refusal \(id)") }
 }
 
-/// The app names what it tells of by the reflector it is of. Most tests have one reflector, the
-/// first, and say "p1" for its "main/p1".
+/// The app names what it tells of by the reflector it is of and that reflector's run. Most tests
+/// have one reflector, the first, and one run, "one": they say "p1" for its "main/one/p1", and
+/// "other/p1" for that of the second reflector, which is named "other" and is in its run "two".
 nonisolated enum FirstReflector {
-    static let prefix = ReflectorEntry.firstID + "/"
-
     static func short(_ name: String) -> String {
-        name.hasPrefix(prefix) ? String(name.dropFirst(prefix.count)) : name
+        for (prefix, short) in [(ReflectorEntry.firstID + "/one/", ""), ("other/two/", "other/")]
+        where name.hasPrefix(prefix) {
+            return short + name.dropFirst(prefix.count)
+        }
+        return name
     }
-    /// The second reflector of a test is named "other".
+
     static func full(_ name: String) -> String {
-        name.hasPrefix(prefix) || name.hasPrefix("other/") ? name : prefix + name
+        if name.hasPrefix(ReflectorEntry.firstID + "/") || name.hasPrefix("other/two/") { return name }
+        if name.hasPrefix("other/") { return "other/two/" + name.dropFirst("other/".count) }
+        return ReflectorEntry.firstID + "/one/" + name
     }
+}
+
+/// Settings that are kept nowhere. Those of macOS leave a file behind for every name there was.
+nonisolated final class MemoryDefaults: UserDefaults, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: Any] = [:]
+
+    init() { super.init(suiteName: nil)! }
+
+    override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
+    override func set(_ value: Any?, forKey key: String) { lock.withLock { values[key] = value } }
+    override func removeObject(forKey key: String) { set(nil as Any?, forKey: key) }
+    override func set(_ value: Bool, forKey key: String) { set(value as Any?, forKey: key) }
+    override func set(_ value: Int, forKey key: String) { set(value as Any?, forKey: key) }
+    override func string(forKey key: String) -> String? { object(forKey: key) as? String }
+    override func array(forKey key: String) -> [Any]? { object(forKey: key) as? [Any] }
+    override func bool(forKey key: String) -> Bool { object(forKey: key) as? Bool ?? false }
+    override func integer(forKey key: String) -> Int { object(forKey: key) as? Int ?? 0 }
 }
 
 /// The model as the tests with one reflector use it.
@@ -168,7 +191,10 @@ nonisolated final class FakeActivities: PromptActivityShowing, @unchecked Sendab
     }
 
     func end(id: String) { lock.withLock { log.append("end \(FirstReflector.short(id))") } }
-    func endAll() { lock.withLock { ended += 1 } }
+    @discardableResult func endAll() -> Task<Void, Never> {
+        lock.withLock { ended += 1 }
+        return Task {}
+    }
 }
 
 nonisolated final class FakeNotifier: PromptNotifying, @unchecked Sendable {
@@ -296,7 +322,7 @@ struct Harness {
     /// What macOS says when asked to change that, and what it has afterwards if it agrees.
     let loginItemFailure = Box<String?>(nil)
     let loginItemNeedsApproval = Box<Bool>(false)
-    let defaults: UserDefaults
+    let defaults: UserDefaults = MemoryDefaults()
     let pauses = Box<[Duration]>([])
     /// How long each Live Activity of a notice was to stay, and whether that time is over
     /// at once or never within a test.
@@ -309,12 +335,11 @@ struct Harness {
     /// What the editor says went wrong, for whatever is opened from here on.
     let editorFailure = Box<String?>(nil)
     var now = Date(timeIntervalSince1970: 1_800_000_000)
-
-    init() {
-        let suite = "GitReflectorTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)!
-        defaults.removePersistentDomain(forName: suite)
-    }
+    /// Whether time passes between one look at the clock and the next. It does, by a second, so
+    /// that no click comes too soon in the tests that aren't about that.
+    let timePasses = Box<Bool>(true)
+    private let clock = Box<ContinuousClock.Instant>(.now)
+    let mainWindowIsOpen = Box<Bool>(true)
 
     var environment: AppModel.Environment {
         let now = now
@@ -356,6 +381,11 @@ struct Harness {
                     if let failure = loginItemFailure.value { throw Failure(description: failure) }
                     loginItem.value = on ? (loginItemNeedsApproval.value ? .needsApproval : .on) : .off
                 }))
+        environment.clock = { [clock, timePasses] in
+            if timePasses.value { clock.value += .seconds(1) }
+            return clock.value
+        }
+        environment.mainWindowIsOpen = { [mainWindowIsOpen] in mainWindowIsOpen.value }
         environment.service = service.host
         environment.openTunnel = { [tunnels] in try await tunnels.open($0) }
         environment.open = { [opened] in opened.value.append("open: \($0.path)") }
@@ -502,12 +532,15 @@ enum Fixture {
                              "git_suffix": "significant"}]}
         """
 
-    static func promptOpened(_ id: String, revision: Int) -> Message {
-        message(
+    static func promptOpened(
+        _ id: String, revision: Int, now: Date = Date(timeIntervalSince1970: 1_800_000_000)
+    ) -> Message {
+        let now = Int(now.timeIntervalSince1970)
+        return message(
             """
             {"type": "prompt_opened", "revision": \(revision), "id": "\(id)", "prompt": {
               "identity": "ci-runner", "peer": "192.0.2.78:50124", "service": "git-receive-pack",
-              "repository": "git@github.com:myorg/frontend", "asked_at": 1800000000, "expires_at": 1800000060}}
+              "repository": "git@github.com:myorg/frontend", "asked_at": \(now), "expires_at": \(now + 60)}}
             """)
     }
 

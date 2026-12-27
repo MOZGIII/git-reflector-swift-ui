@@ -148,9 +148,38 @@ import Testing
         let reflector = try reflector(at: server.folder.appending(path: "c.sock"))
         defer { reflector.stop() }
         let opening = Task { try await open(reflector.socketPath) }
+        // Once ssh is on its way, and before it is there: the server takes a moment to let it in.
+        for _ in 0..<500 where server.connectionCount == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        try #require(server.connectionCount == 1)
         opening.cancel()
         await #expect(throws: (any Error).self) { try await opening.value }
         try await gone("ssh stayed after it was given up on")
+    }
+
+    /// ssh doesn't say that this is why, so the message names it beside the other cause.
+    @Test func saysWhatMayBeWrongWhereForwardingIsForbidden() async throws {
+        server.stop()
+        let server = try MockSSHServer()
+        try server.start(forwards: false)
+        defer { server.stop() }
+        let reflector = try reflector(at: server.folder.appending(path: "c.sock"))
+        defer { reflector.stop() }
+        let tunnel = try await SSHTunnel.open(
+            RemoteReflector(destination: MockSSHServer.host, socketPath: reflector.socketPath),
+            with: SSHTunnel.Program(configFile: server.configFile.path))
+        defer { tunnel.close() }
+        await #expect(throws: (any Error).self) { try await ControlClient(socketPath: tunnel.socketPath).metrics() }
+        #expect(try #require(tunnel.takeTrouble()).contains("AllowStreamLocalForwarding"))
+    }
+
+    /// ssh would put the variable's value in the path, for the other machine to see.
+    @Test func leadsToNoPathWithAVariableInIt() async throws {
+        let reflector = try reflector(at: server.folder.appending(path: "${HOME}.sock"))
+        defer { reflector.stop() }
+        await #expect(throws: TunnelFailure.unusableSocket(MockSSHServer.host, path: reflector.socketPath)) {
+            try await open(reflector.socketPath)
+        }
+        try await gone("ssh stayed after its path was turned down")
     }
 
     /// What ssh would take for an option, or for nothing at all, never gets to it.
@@ -227,6 +256,34 @@ import Testing
         #expect(model.lastFailure == "it doesn't answer")
         #expect(harness.tunnels.asked.value.count == 1)
         #expect(harness.pauses.value == [.milliseconds(500)])
+    }
+
+    /// The reflector may have come back with its socket elsewhere, which only a login finds.
+    @Test func lookForTheSocketAgainAfterAWhile() async throws {
+        let harness = harness()
+        let model = try await harness.connectedModel()
+        for failure in 1...Reflector.failuresBeforeLookingAgain {
+            try await eventually { harness.reflector.streams.count == failure }
+            #expect(harness.tunnels.asked.value.count == 1)
+            harness.reflector.close()
+        }
+        try await eventually { harness.tunnels.asked.value.count == 2 }
+        #expect(!harness.tunnels.made.value[0].isOpen)
+        #expect(harness.pauses.value.count >= Reflector.failuresBeforeLookingAgain)
+        model.disconnect()
+    }
+
+    /// A machine whose clock is an hour behind: its prompts have as long to go as they do there.
+    @Test func countDownByThisMacsClock() async throws {
+        var harness = harness()
+        let now = Date(timeIntervalSince1970: Date.now.timeIntervalSince1970.rounded(.down))
+        harness.now = now
+        let model = try await harness.connectedModel()
+        harness.reflector.send(Fixture.promptOpened("p2", revision: 2, now: now.addingTimeInterval(-3600)))
+        try await eventually { model.prompts.count == 2 }
+        let prompt = try #require(model.prompts.first { $0.id == "p2" }?.value)
+        #expect(prompt.askedAt == UInt64(now.timeIntervalSince1970))
+        #expect(prompt.expiresAt > prompt.askedAt)
     }
 
     @Test func logInAgainWhenTheConnectionIsGone() async throws {

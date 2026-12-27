@@ -56,7 +56,8 @@ public enum ConfigEdit {
         if let set {
             let line = lines[set]
             guard let value = value(of: line) else { return .alreadyOn }
-            let word = line[value].prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces)
+            // The end of the line may have a carriage return, which stays.
+            let word = line[value].prefix { $0 != "#" }.trimmingCharacters(in: .whitespacesAndNewlines)
             if word == "true" || word.hasPrefix("\"") || word.hasPrefix("'") { return .alreadyOn }
             guard word == "false", let range = line.range(of: "false", range: value) else {
                 throw Failure.notUnderstood(line: set + 1)

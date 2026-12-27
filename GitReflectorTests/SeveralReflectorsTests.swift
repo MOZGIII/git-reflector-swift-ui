@@ -37,7 +37,7 @@ import Testing
         }
         #expect(Set(harness.notifier.events.filter { $0.hasPrefix("post") }) == ["post p1", "post other/p1"])
         #expect(Set(harness.notifier.reflectors) == ["/tmp/first.sock", "Server"])
-        #expect(Set(model.waitingPrompts.map(\.id)) == ["main/p1", "other/p1"])
+        #expect(Set(model.waitingPrompts.map(\.id)) == ["main/one/p1", "other/two/p1"])
     }
 
     @Test func answersGoToTheOneThatAsked() async throws {
@@ -45,10 +45,12 @@ import Testing
         let (model, _, _) = try await connected(harness)
         harness.notifier.press(.allow, on: "other/p1")
         try await eventually { harness.other.requests.contains("allow p1") }
-        #expect(model.open(PromptActivityLink.url(prompt: "main/p1", allows: false, token: model.activityToken)))
+        #expect(model.open(PromptActivityLink.url(prompt: "main/one/p1", allows: false, token: model.activityToken)))
         try await eventually { harness.reflector.requests.contains("deny p1") }
-        try #require(model.waitingPrompts.first { $0.id == "other/p1" }).answer(.deny)
-        try await eventually { harness.other.requests.contains("deny p1") }
+        harness.other.send(Fixture.promptOpened("p2", revision: 2))
+        try await eventually { model.waitingPrompts.count == 3 }
+        try #require(model.waitingPrompts.first { $0.id == "other/two/p2" }).click(.deny)
+        try await eventually { harness.other.requests.contains("deny p2") }
         #expect(!harness.reflector.requests.contains("allow p1"))
 
         // Nobody's name is nobody's prompt.
@@ -63,7 +65,7 @@ import Testing
         let (model, _, _) = try await connected(harness)
         harness.other.send(Fixture.promptClosed("p1", revision: 2))
         try await eventually { model.waitingPrompts.count == 1 }
-        #expect(model.waitingPrompts.map(\.id) == ["main/p1"])
+        #expect(model.waitingPrompts.map(\.id) == ["main/one/p1"])
         #expect(model.promptPanelIsWanted)
         #expect(harness.notifier.events.contains("withdraw other/p1"))
         #expect(!harness.notifier.events.contains("withdraw p1"))
@@ -82,11 +84,11 @@ import Testing
         try await eventually { harness.other.streams.count == 2 }
         #expect(first.isConnected && !second.isConnected)
         #expect(harness.reflector.streams.count == 1)
-        #expect(model.waitingPrompts.map(\.id) == ["main/p1"])
+        #expect(model.waitingPrompts.map(\.id) == ["main/one/p1"])
         #expect(!harness.notifier.events.contains("withdraw p1"))
 
         second.start()
-        #expect(model.notices.map(\.id) == ["main/key/k2"])
+        #expect(model.notices.map(\.id) == ["main/one/key/k2"])
         #expect(harness.notifier.events.contains("withdraw other/key/k2"))
         #expect(!harness.notifier.events.contains("withdraw key/k2"))
     }
@@ -138,7 +140,7 @@ import Testing
 
         model.add(Self.second)
         try await eventually { harness.other.streams.count == 1 }
-        harness.other.send(Fixture.snapshot())
+        harness.other.send(Fixture.snapshot(instance: "two"))
         try await eventually { model.reflectors[1].isConnected && harness.notifier.events.contains("post other/p1") }
         // The first was left as it is.
         #expect(harness.reflector.streams.count == 1)

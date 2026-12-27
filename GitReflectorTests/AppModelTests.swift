@@ -215,9 +215,11 @@ import Testing
 
         model.answer(prompt: "p1", .allow)
         try await eventually { harness.reflector.requests.count == 2 }
-        harness.notifier.press(.deny, on: "p1")
-        try await eventually { harness.reflector.requests.count == 3 }
-        #expect(harness.reflector.requests == ["seen p1", "allow p1", "deny p1"])
+        harness.reflector.send(Fixture.promptOpened("p2", revision: 2))
+        try await eventually { harness.reflector.requests.contains("seen p2") }
+        harness.notifier.press(.deny, on: "p2")
+        try await eventually { harness.reflector.requests.contains("deny p2") }
+        #expect(harness.reflector.requests == ["seen p1", "allow p1", "seen p2", "deny p2"])
     }
 }
 
@@ -246,6 +248,20 @@ import Testing
         harness.reflector.send(Fixture.snapshot(revision: 9))
         try await eventually { model.isConnected }
         #expect(model.recent.count == 1)
+    }
+
+    /// Another run of the reflector counts from one again, and knows nothing of these.
+    @Test func dropsThemWhenTheReflectorStartedAnew() async throws {
+        let harness = Harness()
+        let model = try await harness.connectedModel()
+        harness.reflector.send(Fixture.transferEnded("t1", revision: 2))
+        try await eventually { model.recent.count == 1 }
+
+        harness.reflector.close()
+        try await eventually { harness.reflector.streams.count == 2 }
+        harness.reflector.send(Fixture.snapshot(instance: "two"))
+        try await eventually { model.isConnected }
+        #expect(model.recent.isEmpty)
     }
 
     @Test func terminatesAndForgets() async throws {

@@ -7,8 +7,15 @@ struct GitReflectorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     // As the host of the unit tests the app stays off the user's reflector and notifications.
     static let model = AppModel(
+        defaults: settings,
         connects: ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil)
     @State private var model = GitReflectorApp.model
+
+    /// The settings: the user's own, or those by the name the UI tests give, which are the tests'.
+    private static var settings: UserDefaults {
+        ProcessInfo.processInfo.environment["GIT_REFLECTOR_SETTINGS"].flatMap(UserDefaults.init(suiteName:))
+            ?? .standard
+    }
 
     var body: some Scene {
         Window("Git Reflector", id: "main") {
@@ -169,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private static func isMain(_ window: NSWindow) -> Bool {
+    static func isMain(_ window: NSWindow) -> Bool {
         window.identifier?.rawValue.hasPrefix("main") == true
     }
 
@@ -179,8 +186,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
+    /// The Live Activities go before the app does, or their buttons would stay by the menu bar with
+    /// nobody behind them. macOS gets a moment for that, and not more. The main thread waits for
+    /// it: the app may be quitting from something that runs on the main queue, and then nothing
+    /// else gets to run there.
     func applicationWillTerminate(_ notification: Notification) {
         GitReflectorApp.model.disconnect()
+        guard let ending = GitReflectorApp.model.endLiveActivities() else { return }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            await ending.value
+            done.signal()
+        }
+        if done.wait(timeout: .now() + 1) == .timedOut {
+            Log.telling.error("The Live Activities may outlast the app: macOS took too long to end them")
+        }
     }
 
     // The menu bar item stays when the window is closed.

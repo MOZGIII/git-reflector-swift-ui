@@ -1151,6 +1151,16 @@
     "The command exited with status %d." : {
 
     },
+    "The control socket on %@ is at %@, a path ssh can't lead to." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The control socket on %1$@ is at %2$@, a path ssh can't lead to."
+          }
+        }
+      }
+    },
     "The file didn't open" : {
 
     },
@@ -1199,7 +1209,7 @@
     "The reflector itself goes on running. The app no longer answers its prompts." : {
 
     },
-    "The reflector on %@ doesn't answer on its control socket." : {
+    "The reflector on %@ doesn't answer on its control socket, or the ssh server there forbids forwarding to it (AllowStreamLocalForwarding)." : {
 
     },
     "The reflector reads this when it starts. Restart it, or install the service, for the app to connect." : {
@@ -1308,6 +1318,16 @@
     },
     "Writes the service anew, with the configuration and the sockets as they are now, and restarts it." : {
 
+    },
+    "Your answer to %@ for %@ didn't arrive. %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Your answer to %1$@ for %2$@ didn't arrive. %3$@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

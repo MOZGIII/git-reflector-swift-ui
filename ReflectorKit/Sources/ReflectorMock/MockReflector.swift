@@ -40,6 +40,9 @@ public final class MockReflector: @unchecked Sendable {
 
     deinit { stop() }
 
+    /// The run it is in, as it tells its clients.
+    public var run: String { lock.withLock { instance } }
+
     // MARK: - Running
 
     /// Listens on the socket, in place of whatever was at its path.

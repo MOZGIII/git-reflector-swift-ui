@@ -19,6 +19,7 @@ import Testing
         says(.notLetIn("h", said: "Permission denied (publickey)."), "Permission denied (publickey).", "ssh agent")
         says(.noSocket("h", path: ""), "control_socket = true", "h")
         says(.noSocket("h", path: "/s"), "There is no control socket at /s on h.")
+        says(.unusableSocket("h", path: "/${X}"), "h", "/${X}")
         says(.ended("h", said: ""), "The ssh connection to h ended.")
         says(.ended("h", said: "Broken pipe"), "The ssh connection to h ended: Broken pipe")
     }

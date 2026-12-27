@@ -98,12 +98,14 @@ import Testing
         let before = harness.activities.clearings
 
         model.showsLiveActivity = false
-        #expect(harness.activities.clearings == before + 1)
+        #expect(harness.activities.events.last == "end p1")
+        // Those of unknown keys and refusals have switches of their own.
+        #expect(harness.activities.clearings == before)
         #expect(harness.defaults.object(forKey: "showsLiveActivity") as? Bool == false)
 
         harness.reflector.send(Fixture.promptOpened("p2", revision: 2))
         try await eventually { harness.reflector.requests.contains("seen p2") }
-        #expect(harness.activities.events == ["show p1"])
+        #expect(harness.activities.events == ["show p1", "end p1"])
     }
 
     /// Switched on while prompts wait, those show too, oldest first.
@@ -148,7 +150,7 @@ import Testing
         let model = try await harness.connectedModel()
         try await eventually { harness.activities.events == ["show p1"] }
 
-        #expect(model.open(PromptActivityLink.url(prompt: "main/p1", allows: false, token: model.activityToken)))
+        #expect(model.open(PromptActivityLink.url(prompt: "main/one/p1", allows: false, token: model.activityToken)))
         try await eventually { harness.reflector.requests.contains("deny p1") }
     }
 
@@ -157,10 +159,10 @@ import Testing
         let model = try await harness.connectedModel()
         try await eventually { harness.activities.events == ["show p1"] }
 
-        #expect(!model.open(PromptActivityLink.url(prompt: "main/p1", allows: true, token: "guessed")))
-        #expect(!model.open(PromptActivityLink.url(prompt: "main/p1", allows: true, token: "")))
+        #expect(!model.open(PromptActivityLink.url(prompt: "main/one/p1", allows: true, token: "guessed")))
+        #expect(!model.open(PromptActivityLink.url(prompt: "main/one/p1", allows: true, token: "")))
         // Nor for a prompt that doesn't wait, nor from a link that says something else.
-        #expect(!model.open(PromptActivityLink.url(prompt: "main/p9", allows: true, token: model.activityToken)))
+        #expect(!model.open(PromptActivityLink.url(prompt: "main/one/p9", allows: true, token: model.activityToken)))
         #expect(!model.open(URL(string: "git-reflector-swift-ui://settings")!))
         try await Task.sleep(for: .milliseconds(100))
         #expect(!harness.reflector.requests.contains { $0.hasPrefix("allow") })

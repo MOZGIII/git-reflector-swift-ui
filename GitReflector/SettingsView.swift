@@ -173,7 +173,7 @@ struct ConnectionSettings: View {
         let place: ReflectorPlace =
             isRemote
             ? .overSSH(RemoteReflector(destination: trimmed(destination), socketPath: trimmed(remoteSocketPath)))
-            : .here(socketPath: trimmed(socketPath))
+            : .here(at: trimmed(socketPath))
         var entry = ReflectorEntry(name: trimmed(name), place: place)
         if let edited { entry.id = edited }
         return entry
@@ -412,7 +412,7 @@ struct PromptSettings: View {
                     Text("At the top, in the middle").tag(PromptPanelPlace.topCenter)
                     Text("At the bottom right").tag(PromptPanelPlace.bottomRight)
                 }
-                .disabled(!model.answersPrompts || !model.showsPromptPanel)
+                .disabled(!model.usesPromptPanel)
             } footer: {
                 PaneNote(
                     "The app's own, with a button for each answer, over other windows until the prompt is answered.")
@@ -525,12 +525,17 @@ struct EditorSettings: View {
         }
     }
 
+    /// Where to look for an app: where the one that is chosen is, or with the others.
+    static func folderOfApps(for chosen: String) -> URL {
+        chosen.isEmpty
+            ? URL(fileURLWithPath: "/Applications") : URL(fileURLWithPath: chosen).deletingLastPathComponent()
+    }
+
     private func chooseEditor() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.application]
         panel.allowsMultipleSelection = false
-        panel.directoryURL = URL(fileURLWithPath: model.editorApp.isEmpty ? "/Applications" : model.editorApp)
-            .deletingLastPathComponent()
+        panel.directoryURL = Self.folderOfApps(for: model.editorApp)
         panel.prompt = "Choose"
         panel.message = String(localized: "The app to open the reflector's configuration file in")
         if panel.runModal() == .OK, let app = panel.url {

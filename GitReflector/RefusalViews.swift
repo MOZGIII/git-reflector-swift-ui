@@ -19,12 +19,10 @@ struct RefusalsView: View {
             note:
                 "Requests that were rejected because no access rule allows them. To let one through, add or change a rule."
         ) {
-            List(reflector.accessRefusals) { refusal in
-                RefusalRow(id: refusal.id, refusal: refusal.value, credentials: credentials)
+            SteadyList(items: reflector.accessRefusals) { refusal, holdStill in
+                RefusalRow(
+                    id: refusal.id, refusal: refusal.value, credentials: credentials, holdStill: holdStill)
             }
-            // A row that comes to a list already on screen is drawn a line high, the rest of
-            // it cut off. With a new set of rows the list is made again, and measures them.
-            .id(reflector.accessRefusals.map(\.id))
         }
     }
 }
@@ -34,6 +32,7 @@ struct RefusalRow: View {
     var id: String
     var refusal: AccessRefusal
     var credentials: [String]
+    var holdStill: (Bool) -> Void = { _ in }
     @State private var isAllowing = false
 
     var body: some View {
@@ -73,6 +72,7 @@ struct RefusalRow: View {
             .fixedSize()
         }
         .padding(.vertical, 4)
+        .holdsStill(holdStill, while: isAllowing)
     }
 
     /// What was refused, to begin the line with.
