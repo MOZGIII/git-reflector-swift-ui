@@ -188,6 +188,42 @@ nonisolated final class FakeNotifier: PromptNotifying, @unchecked Sendable {
     func withdrawAll() { lock.withLock { cleared += 1 } }
 }
 
+/// A tunnel that leads nowhere, for as long as it isn't closed.
+nonisolated final class FakeTunnel: ReflectorTunnel, @unchecked Sendable {
+    let socketPath: String
+    let trouble = Box<String?>(nil)
+    private let lock = NSLock()
+    private var closed = false
+
+    init(_ socketPath: String) { self.socketPath = socketPath }
+
+    var isOpen: Bool { lock.withLock { !closed } }
+    func takeTrouble() -> String? { trouble.value }
+    func close() { lock.withLock { closed = true } }
+}
+
+/// The tunnels a model asked for, and what came of it.
+struct FakeTunnels {
+    let asked = Box<[RemoteReflector]>([])
+    let made = Box<[FakeTunnel]>([])
+    let failure = Box<TunnelFailure?>(nil)
+    /// Whether the next one is made only once `waiting` is told to go on.
+    let waits = Box<Bool>(false)
+    let waiting = Box<CheckedContinuation<Void, Never>?>(nil)
+
+    func open(_ remote: RemoteReflector) async throws -> any ReflectorTunnel {
+        asked.value.append(remote)
+        // A login takes a moment. With none, and with pauses that take no time either, a model
+        // that keeps failing would never let anything else have the main thread.
+        try? await Task.sleep(for: .milliseconds(1))
+        if let failure = failure.value { throw failure }
+        if waits.value { await withCheckedContinuation { waiting.value = $0 } }
+        let tunnel = FakeTunnel("/tunnel/\(made.value.count + 1)")
+        made.value.append(tunnel)
+        return tunnel
+    }
+}
+
 /// A model with a fake reflector behind it, and what it keeps of the world outside.
 struct Harness {
     let reflector = FakeReflector()
@@ -207,6 +243,7 @@ struct Harness {
     let timers = Box<[Duration]>([])
     let timersRunOut = Box<Bool>(false)
     let paths = Box<[String]>([])
+    let tunnels = FakeTunnels()
     /// What was opened in an editor, and how.
     let opened = Box<[String]>([])
     /// What the editor says went wrong, for whatever is opened from here on.
@@ -260,6 +297,7 @@ struct Harness {
                     loginItem.value = on ? (loginItemNeedsApproval.value ? .needsApproval : .on) : .off
                 }))
         environment.service = service.host
+        environment.openTunnel = { [tunnels] in try await tunnels.open($0) }
         environment.open = { [opened] in opened.value.append("open: \($0.path)") }
         return environment
     }
@@ -284,7 +322,7 @@ struct Failure: LocalizedError {
     var errorDescription: String? { description }
 }
 
-final class Box<Value> {
+nonisolated final class Box<Value> {
     var value: Value
     init(_ value: Value) { self.value = value }
 }

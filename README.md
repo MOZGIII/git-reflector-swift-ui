@@ -1,7 +1,8 @@
 # Git Reflector for macOS
 
 A native macOS app for [git-reflector](https://github.com/MOZGIII/git-reflector), written in
-SwiftUI. It talks to a running reflector through its control API, on the local control socket.
+SwiftUI. It talks to a running reflector through its control API, on the control socket: of this
+Mac, or of another machine over SSH.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="Docs/hero-dark.png">
@@ -75,7 +76,8 @@ it with a workflow of its own that a release here asks for.
 ## Run
 
 The reflector needs a control socket: `control_socket = true` in its configuration. The socket's
-path, if it isn't `~/.git-reflector/control.sock`, is set in the app's Settings.
+path, if it isn't `~/.git-reflector/control.sock`, is set in the app's Settings. For a reflector
+on another machine, see [below](#a-reflector-on-another-machine).
 
 The panes of the configuration have the reflector's configuration file under them, with "Open in
 Editor". The app picks no editor of its own: the file opens as it would from Finder, until
@@ -122,6 +124,29 @@ Nothing else in the file changes. The file is checked with `git-reflector valida
 afterwards, and put back as it was if git-reflector won't take it. Only a TOML configuration is
 changed this way; one in JSON or YAML is left for you. The reflector reads the setting when it
 starts, so it takes a restart, or an install, to be there.
+
+### A reflector on another machine
+
+In Settings, under Connection, pick "On another machine, over SSH" and give the destination as
+you would give it to `ssh`: `user@host`, or a `Host` of your `~/.ssh/config`. The app then runs
+the `ssh` of macOS and forwards the control socket over it, so your ssh configuration, keys,
+agent and known hosts all count. The control socket is looked for where git-reflector puts it,
+unless you name another.
+
+- Log in as the user the reflector runs as. It takes nobody else on its control socket.
+- ssh has to get in without asking anything: with a key that needs no passphrase typed, or one
+  in the agent, and to a host it knows already. The app never accepts a host key for you;
+  connect once in Terminal to do that.
+- The server has to let that user run a command and forward Unix sockets
+  (`AllowStreamLocalForwarding`), as OpenSSH's does unless told otherwise.
+- The other machine is one with a Unix shell. On Windows the control socket is a named pipe,
+  which ssh doesn't forward.
+
+It is one reflector at a time, this Mac's or the other. The service and the configuration file
+of a remote one are out of the app's reach: Service isn't there, nor is "Open in Editor", and
+the `git-reflector` commands the app offers to copy are to be run on that machine.
+When the connection drops the app logs in again, less and less often, up to once a minute.
+ssh ends with the app.
 
 ## Without a reflector
 
@@ -196,6 +221,10 @@ git-reflector of their own that only write down what they were asked; the UI tes
 app with `GIT_REFLECTOR_SERVICE_PROGRAM`, `GIT_REFLECTOR_SERVICE_LAUNCHCTL` and
 `GIT_REFLECTOR_SERVICE_AGENT` set, which name two scripts to run in place of git-reflector and
 launchctl, and a file to take for the launch agent.
+
+The tests of the way over SSH run a real `sshd` on the loopback interface, as you, on a port and
+with keys made for the test. The app is told of it with `GIT_REFLECTOR_SSH_CONFIG`, a file that
+ssh reads in place of your own configuration.
 
 ### Pictures of the panes
 

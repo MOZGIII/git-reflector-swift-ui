@@ -35,8 +35,11 @@ struct MainWindow: View {
                     Label("Rewrites", systemImage: "arrow.triangle.swap").tag(Pane.rewrites)
                     Label("Upstreams", systemImage: "server.rack").tag(Pane.upstreams)
                 }
-                Section("This Mac") {
-                    Label("Service", systemImage: "gearshape.2").tag(Pane.service)
+                // The service that runs a remote reflector is out of the app's reach.
+                if model.remote == nil {
+                    Section("This Mac") {
+                        Label("Service", systemImage: "gearshape.2").tag(Pane.service)
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
@@ -53,6 +56,9 @@ struct MainWindow: View {
             } else {
                 DisconnectedView(pane: $pane)
             }
+        }
+        .onChange(of: model.remote) { _, remote in
+            if remote != nil, pane == .service { pane = .activity }
         }
         .onChange(of: model.requestedPane, initial: true) { _, requested in
             guard let requested else { return }
@@ -108,12 +114,14 @@ struct ConnectionFooter: View {
             Text(text)
                 .font(.callout)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
             Spacer()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(.bar)
-        .help(model.socketPath)
+        .help(model.reflectorPlace)
     }
 
     private var color: Color {
@@ -126,7 +134,7 @@ struct ConnectionFooter: View {
 
     private var text: LocalizedStringKey {
         switch model.connection {
-        case .connected: "Connected"
+        case .connected: model.remote.map { "Connected to \($0.destination)" } ?? "Connected"
         case .connecting: "Connecting…"
         case .disconnected: "Not connected"
         }
@@ -149,13 +157,15 @@ struct DisconnectedView: View {
                     // the two ran together as one paragraph from macOS 27.3.1 on.
                     VStack(spacing: 8) {
                         Text(reason)
-                        Text(
-                            "The app talks to a running git-reflector through its control socket. Set `control_socket = true` in the reflector's configuration and restart it, by hand or under Service."
-                        )
+                        if model.remote == nil {
+                            Text(
+                                "The app talks to a running git-reflector through its control socket. Set `control_socket = true` in the reflector's configuration and restart it, by hand or under Service."
+                            )
+                        }
                     }
                 } actions: {
                     Button("Try Again") { model.reconnect() }
-                    Button("Service…") { pane = .service }
+                    if model.remote == nil { Button("Service…") { pane = .service } }
                     SettingsLink { Text("Settings…") }
                 }
             } else {
@@ -168,7 +178,7 @@ struct DisconnectedView: View {
                         .padding(.bottom, 8)
                     Text("Connecting…")
                 } description: {
-                    Text("Waiting for the reflector at \(model.socketPath).")
+                    Text("Waiting for the reflector at \(model.reflectorPlace).")
                 }
             }
         }

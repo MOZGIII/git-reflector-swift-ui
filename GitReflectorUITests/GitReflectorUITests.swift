@@ -26,7 +26,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         // test changes in the app is kept though, so tearDown puts back what was there.
         app.launchArguments = [
             "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>", "-notifiesOfPrompts", "<false/>",
-            "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>",
+            "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>", "-connectsOverSSH", "<false/>",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]
     }
@@ -1126,6 +1126,66 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 10))
         wait("the app to follow the reflector it was given") { other.followerCount == 1 }
         XCTAssertEqual(reflector.followerCount, 0)
+    }
+
+    /// A reflector behind an ssh server: the way there and back, and what goes with it. The server
+    /// is one of the test's own on this Mac, and the user's ssh setup has no part in it.
+    @MainActor func testManagesAReflectorOverSSH() throws {
+        let server = try MockSSHServer()
+        try server.start()
+        defer { server.stop() }
+        let socket = server.runtime.appending(path: "git-reflector/control.sock")
+        try FileManager.default.createDirectory(
+            at: socket.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let other = MockReflector(socketPath: socket.path, state: MockReflector.state())
+        try other.start()
+        defer { other.stop() }
+        other.startTransfer(identity: "dev-box", repository: "git@example.com:other/reflector")
+        // At first ssh doesn't know the server.
+        try server.trust(hostKey: nil)
+
+        app.launchEnvironment["GIT_REFLECTOR_SSH_CONFIG"] = server.configFile.path
+        app.launch()
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
+
+        openSettings("Connection")
+        let place = app.popUpButtons.matching(NSPredicate(format: "value == %@", "On this Mac")).firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        place.click()
+        app.menuItems["On another machine, over SSH"].click()
+        // The choice alone goes nowhere: there is no saying where to yet.
+        XCTAssertFalse(app.buttons["Connect"].isEnabled)
+        XCTAssertEqual(server.connectionCount, 0)
+        let destination = app.textFields["SSH destination"]
+        destination.click()
+        destination.typeText(MockSSHServer.host)
+        app.buttons["Connect"].click()
+
+        let refusal = app.staticTexts.matching(
+            NSPredicate(format: "value BEGINSWITH %@", "ssh doesn't know mock-host yet.")
+        ).firstMatch
+        XCTAssertTrue(refusal.waitForExistence(timeout: 10))
+        // The reflector on this Mac isn't shown in its place.
+        XCTAssertFalse(app.staticTexts["git@github.com:myorg/backend"].exists)
+
+        try server.trust(hostKey: "host")
+        XCTAssertTrue(app.staticTexts["Connected to mock-host"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["git@example.com:other/reflector"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.outlines.staticTexts["Service"].exists)
+        wait("the app to leave the reflector on this Mac") {
+            self.reflector.followerCount == 0 && other.followerCount == 1
+        }
+        XCTAssertEqual(server.connectionCount, 1)
+
+        // And back.
+        let there = app.popUpButtons.matching(NSPredicate(format: "value BEGINSWITH %@", "On another")).firstMatch
+        there.click()
+        app.menuItems["On this Mac"].click()
+        app.buttons["Connect"].click()
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
+        wait("ssh to log out") { server.connectionCount == 0 }
+        XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
     }
 
     // MARK: - Whether the reflector is there

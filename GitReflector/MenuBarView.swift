@@ -94,8 +94,13 @@ struct MenuBarView: View {
     private var status: some View {
         switch model.connection {
         case .connected:
-            Label("Connected", systemImage: "circle.fill").foregroundStyle(.green)
-                .font(.caption)
+            Label(
+                model.remote.map { "Connected to \($0.destination)" } ?? "Connected", systemImage: "circle.fill"
+            )
+            .foregroundStyle(.green)
+            .font(.caption)
+            .lineLimit(1)
+            .truncationMode(.middle)
         case .connecting:
             Text("Connecting…").font(.caption).foregroundStyle(.secondary)
         case .disconnected:

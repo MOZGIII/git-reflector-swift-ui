@@ -89,7 +89,7 @@ enum Pasteboard {
 
 enum Shell {
     /// The text as one word of a shell command.
-    static func quote(_ text: String) -> String {
+    nonisolated static func quote(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 

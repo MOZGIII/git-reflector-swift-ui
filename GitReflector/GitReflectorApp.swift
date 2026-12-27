@@ -179,6 +179,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        GitReflectorApp.model.disconnect()
+    }
+
     // The menu bar item stays when the window is closed.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false

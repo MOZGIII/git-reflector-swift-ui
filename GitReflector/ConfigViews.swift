@@ -15,16 +15,19 @@ struct ConfigFileBar: View {
         if !settings.configFile.isEmpty {
             HStack {
                 Image(systemName: "doc.text")
-                Text(settings.configFile)
+                // On another machine, the file is named as scp names it.
+                Text(model.remote.map { "\($0.destination):\(settings.configFile)" } ?? settings.configFile)
                     .font(.callout.monospaced())
                     .lineLimit(1)
                     .truncationMode(.head)
                     .textSelection(.enabled)
                 Spacer()
-                Button("Open in Editor") { model.openInEditor(settings.configFile) }
-                    .help("Which editor is in Settings")
-                Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: settings.configFile)])
+                if model.remote == nil {
+                    Button("Open in Editor") { model.openInEditor(settings.configFile) }
+                        .help("Which editor is in Settings")
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: settings.configFile)])
+                    }
                 }
             }
             .controlSize(.small)

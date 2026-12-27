@@ -152,44 +152,95 @@ struct LoginItemTrouble: View {
     }
 }
 
+/// Where the reflector is: at a socket on this Mac, or on another machine that ssh reaches. What
+/// is written takes effect with Connect, and not with every letter.
 struct ConnectionSettings: View {
     @Environment(AppModel.self) private var model
+    @State private var overSSH: Bool?
     @State private var socketPath = ""
+    @State private var destination = ""
+    @State private var remoteSocketPath = ""
+
+    /// What the picker shows: what the user picked, or until then how the app connects.
+    private var isRemote: Bool { overSSH ?? (model.remote != nil) }
+
+    private var written: RemoteReflector {
+        RemoteReflector(
+            destination: destination.trimmingCharacters(in: .whitespaces),
+            socketPath: remoteSocketPath.trimmingCharacters(in: .whitespaces))
+    }
+
+    private var canConnect: Bool {
+        isRemote
+            ? !written.destination.isEmpty && written != model.remote
+            : !socketPath.isEmpty && (socketPath != model.socketPath || model.remote != nil)
+    }
 
     var body: some View {
         SettingsPage {
             PaneSection {
-                PaneRow("Control socket") {
-                    TextField("Control socket", text: $socketPath)
-                        .labelsHidden()
-                        .accessibilityLabel("Control socket")
-                        .textFieldStyle(.plain)
-                        .font(.body.monospaced())
-                        .multilineTextAlignment(.trailing)
-                        .onSubmit(apply)
+                PanePicker("Reflector", selection: Binding(get: { isRemote }, set: { overSSH = $0 })) {
+                    Text("On this Mac").tag(false)
+                    Text("On another machine, over SSH").tag(true)
+                }
+                if isRemote {
+                    field("SSH destination", text: $destination, prompt: "user@host")
+                    field("Control socket there", text: $remoteSocketPath, prompt: "Where git-reflector puts it")
+                } else {
+                    field("Control socket", text: $socketPath, prompt: "")
                 }
                 HStack {
-                    Button("Use Default") {
-                        socketPath = ControlClient.defaultSocketPath
-                        apply()
+                    if !isRemote {
+                        Button("Use Default") {
+                            socketPath = ControlClient.defaultSocketPath
+                            apply()
+                        }
                     }
                     Spacer()
                     Button("Connect", action: apply)
-                        .disabled(socketPath == model.socketPath || socketPath.isEmpty)
+                        .disabled(!canConnect)
                 }
                 .paneRowPadding()
             } footer: {
-                PaneNote(
-                    "The `control_socket` of the reflector's configuration. With `control_socket = true` it is at the default path."
-                )
+                if isRemote {
+                    PaneNote(
+                        "Connects as `ssh` does in Terminal, with your ssh configuration and keys, and forwards the reflector's `control_socket`. Log in as the user the reflector runs as. ssh has to know the host already, and to log in without asking for a password."
+                    )
+                } else {
+                    PaneNote(
+                        "The `control_socket` of the reflector's configuration. With `control_socket = true` it is at the default path."
+                    )
+                }
             }
         }
-        .onAppear { socketPath = model.socketPath }
+        .onAppear {
+            socketPath = model.socketPath
+            destination = model.lastRemote.destination
+            remoteSocketPath = model.lastRemote.socketPath
+        }
+    }
+
+    private func field(_ title: LocalizedStringKey, text: Binding<String>, prompt: LocalizedStringKey) -> some View {
+        PaneRow(title) {
+            TextField(title, text: text, prompt: Text(prompt))
+                .labelsHidden()
+                .accessibilityLabel(title)
+                .textFieldStyle(.plain)
+                .font(.body.monospaced())
+                .multilineTextAlignment(.trailing)
+                .onSubmit(apply)
+        }
     }
 
     private func apply() {
-        guard !socketPath.isEmpty else { return }
-        model.socketPath = socketPath
+        if isRemote {
+            guard !written.destination.isEmpty else { return }
+            model.remote = written
+        } else {
+            guard !socketPath.isEmpty else { return }
+            model.socketPath = socketPath
+            model.remote = nil
+        }
     }
 }
 

@@ -63,7 +63,8 @@ nonisolated final class Screenshots: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["GIT_REFLECTOR_APPEARANCE"] = look.rawValue
         app.launchArguments = [
-            "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>", "-notifiesOfPrompts", "<false/>",
+            "-connectsOverSSH", "<false/>", "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>",
+            "-notifiesOfPrompts", "<false/>",
             "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>",
             "-showsPromptPanel", "<false/>", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]

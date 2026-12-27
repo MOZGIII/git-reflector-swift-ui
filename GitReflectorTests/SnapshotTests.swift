@@ -20,6 +20,7 @@ import Testing
     enum Pane: String, CaseIterable {
         case activity, unknownKeys, refusals, metrics, allMetrics, identities, rules, rewrites, upstreams
         case generalSettings, generalSettingsWaitingForMacOS, unknownKeySettings, refusalSettings, connectionSettings,
+            connectionSettingsOverSSH, remoteRules,
             promptSettings,
             promptSettingsWithNotificationsOff, editorSettings
     }
@@ -60,6 +61,10 @@ import Testing
         harness.defaults.set(pane == .promptSettingsWithNotificationsOff, forKey: "answersPrompts")
         if pane == .promptSettingsWithNotificationsOff { harness.notifier.allows = .denied }
         if pane == .generalSettingsWaitingForMacOS { harness.loginItem.value = .needsApproval }
+        if pane == .connectionSettingsOverSSH || pane == .remoteRules {
+            harness.defaults.set(true, forKey: "connectsOverSSH")
+            harness.defaults.set("me@server.example", forKey: "sshDestination")
+        }
         let model = harness.model()
         try await eventually { harness.reflector.streams.count == 1 }
         harness.reflector.send(Fixture.snapshot())
@@ -73,7 +78,8 @@ import Testing
 
         let size =
             switch pane {
-            case .connectionSettings: CGSize(width: 480, height: 210)
+            case .connectionSettings: CGSize(width: 480, height: 250)
+            case .connectionSettingsOverSSH: CGSize(width: 480, height: 320)
             case .generalSettings: CGSize(width: 480, height: 130)
             case .unknownKeySettings, .refusalSettings: CGSize(width: 480, height: 380)
             case .generalSettingsWaitingForMacOS: CGSize(width: 480, height: 210)
@@ -91,10 +97,10 @@ import Testing
             case .metrics: MetricsOverview(counts: ReflectorCounts(Fixture.metrics))
             case .allMetrics: AllMetrics(metrics: Fixture.metrics, search: "")
             case .identities: IdentitiesView(settings: settings)
-            case .rules: RulesView(settings: settings)
+            case .rules, .remoteRules: RulesView(settings: settings)
             case .rewrites: RewritesView(settings: settings)
             case .upstreams: UpstreamsView(settings: settings)
-            case .connectionSettings: ConnectionSettings()
+            case .connectionSettings, .connectionSettingsOverSSH: ConnectionSettings()
             case .generalSettings, .generalSettingsWaitingForMacOS: GeneralSettings()
             case .unknownKeySettings: NoticeSettings(kind: .unknownKeys)
             case .refusalSettings: NoticeSettings(kind: .refusals)

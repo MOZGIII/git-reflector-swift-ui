@@ -13,6 +13,9 @@
     "· started %@ ago" : {
 
     },
+    "\"%@\" is nothing ssh can connect to. Write it as user@host." : {
+
+    },
     "\"Open in Editor\" opens the configuration file as a double click in Finder would." : {
 
     },
@@ -59,6 +62,16 @@
         }
       }
     },
+    "%@ didn't let ssh log in: %@ The app can't be asked for a password, so ssh needs a key it can use without one, such as a key in the ssh agent." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ didn't let ssh log in: %2$@ The app can't be asked for a password, so ssh needs a key it can use without one, such as a key in the ssh agent."
+          }
+        }
+      }
+    },
     "%@ for %@" : {
       "localizations" : {
         "en" : {
@@ -69,7 +82,13 @@
         }
       }
     },
+    "%@ has another host key than the one ssh knows it by. Find out why before you connect: something else may be answering in its place." : {
+
+    },
     "%@ has the control socket on already." : {
+
+    },
+    "%@ is no full path. Start it with / or ~/." : {
 
     },
     "%@ isn't TOML, and the app changes only that. Set control_socket in it by hand." : {
@@ -347,6 +366,9 @@
     "Connected" : {
 
     },
+    "Connected to %@" : {
+
+    },
     "Connecting…" : {
 
     },
@@ -356,10 +378,16 @@
     "Connections" : {
 
     },
+    "Connects as `ssh` does in Terminal, with your ssh configuration and keys, and forwards the reflector's `control_socket`. Log in as the user the reflector runs as. ssh has to know the host already, and to log in without asking for a password." : {
+
+    },
     "Control socket" : {
 
     },
     "Control Socket" : {
+
+    },
+    "Control socket there" : {
 
     },
     "control_socket = true is now in %@." : {
@@ -622,6 +650,9 @@
     "No access rules" : {
 
     },
+    "No control socket was found on %@. Set control_socket = true in the reflector's configuration there and restart it, and log in as the user it runs as." : {
+
+    },
     "no fetch" : {
 
     },
@@ -729,7 +760,13 @@
     "OK" : {
 
     },
+    "On another machine, over SSH" : {
+
+    },
     "On in the configuration, from the next start" : {
+
+    },
+    "On this Mac" : {
 
     },
     "On, at %@" : {
@@ -908,6 +945,19 @@
     "Show prompts in a panel" : {
 
     },
+    "SSH destination" : {
+
+    },
+    "ssh doesn't know %@ yet. Connect to it once in Terminal, with \"ssh %@\", to check its key and accept it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "ssh doesn't know %1$@ yet. Connect to it once in Terminal, with \"ssh %2$@\", to check its key and accept it."
+          }
+        }
+      }
+    },
     "Start at login" : {
 
     },
@@ -1002,6 +1052,9 @@
     "The reflector didn't do that" : {
 
     },
+    "The reflector on %@ doesn't answer on its control socket." : {
+
+    },
     "The reflector reads this when it starts. Restart it, or install the service, for the app to connect." : {
 
     },
@@ -1010,6 +1063,29 @@
     },
     "The reflector's configuration file, or the folder it is in" : {
 
+    },
+    "The ssh connection to %@ ended: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The ssh connection to %1$@ ended: %2$@"
+          }
+        }
+      }
+    },
+    "The ssh connection to %@ ended." : {
+
+    },
+    "There is no control socket at %@ on %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "There is no control socket at %1$@ on %2$@."
+          }
+        }
+      }
     },
     "This app doesn't answer prompts. Turn that on in Settings." : {
 
@@ -1053,6 +1129,9 @@
     "Use Default" : {
 
     },
+    "user@host" : {
+
+    },
     "Value" : {
 
     },
@@ -1063,6 +1142,9 @@
 
     },
     "Waiting for the reflector at %@." : {
+
+    },
+    "Where git-reflector puts it" : {
 
     },
     "Which editor is in Settings" : {

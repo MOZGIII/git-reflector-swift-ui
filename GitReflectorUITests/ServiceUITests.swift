@@ -82,7 +82,8 @@ nonisolated final class ServiceUITests: XCTestCase {
         app.launchEnvironment["GIT_REFLECTOR_SERVICE_LAUNCHCTL"] = folder.appending(path: "launchctl").path
         app.launchEnvironment["GIT_REFLECTOR_SERVICE_AGENT"] = agent.path
         app.launchArguments = [
-            "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>", "-notifiesOfPrompts", "<false/>",
+            "-connectsOverSSH", "<false/>", "-socketPath", reflector.socketPath, "-answersPrompts", "<true/>",
+            "-notifiesOfPrompts", "<false/>",
             "-notifiesOfUnknownKeys", "<false/>", "-notifiesOfRefusals", "<false/>",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]

@@ -87,6 +87,27 @@ final class AppModel {
         }
     }
 
+    /// The reflector on another machine that the app talks to over ssh, or `nil` for one on this
+    /// Mac, at `socketPath`.
+    var remote: RemoteReflector? {
+        didSet {
+            guard remote != oldValue else { return }
+            defaults.set(remote != nil, forKey: Keys.connectsOverSSH)
+            // Kept when the app goes back to this Mac, for the next time.
+            if let remote {
+                lastRemote = remote
+                defaults.set(remote.destination, forKey: Keys.sshDestination)
+                defaults.set(remote.socketPath, forKey: Keys.remoteSocketPath)
+            }
+            start()
+        }
+    }
+    /// The remote reflector last connected to, for Settings to offer.
+    private(set) var lastRemote: RemoteReflector
+
+    /// Where the reflector is, for the user: its socket's path, or the machine it is on.
+    var reflectorPlace: String { remote?.destination ?? socketPath }
+
     /// Whether this app tells the reflector it answers prompts. With no such client, a request
     /// that needs confirming is refused at once.
     var answersPrompts: Bool {
@@ -269,6 +290,8 @@ final class AppModel {
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    /// The way to the remote reflector, while there is one.
+    @ObservationIgnored private var tunnel: (any ReflectorTunnel)?
     @ObservationIgnored private var notifier: (any PromptNotifying)?
     @ObservationIgnored private var activities: (any PromptActivityShowing)?
     /// What an answer from a Live Activity has to carry. It is made up anew with every start,
@@ -281,6 +304,9 @@ final class AppModel {
 
     private enum Keys {
         static let socketPath = "socketPath"
+        static let connectsOverSSH = "connectsOverSSH"
+        static let sshDestination = "sshDestination"
+        static let remoteSocketPath = "remoteSocketPath"
         static let answersPrompts = "answersPrompts"
         static let notifiesOfPrompts = "notifiesOfPrompts"
         static let notificationActions = "notificationActions"
@@ -335,6 +361,8 @@ final class AppModel {
         var client: (_ socketPath: String) -> any ControlAPI = {
             ControlClient(socketPath: ($0 as NSString).expandingTildeInPath)
         }
+        /// Makes the way to a reflector on another machine.
+        var openTunnel: (RemoteReflector) async throws -> any ReflectorTunnel = { try await SSHTunnel.open($0) }
         /// What notifies of prompts, given what to do with an answer made in a notification.
         /// And what to do when a notification couldn't be shown, and when one was clicked.
         var notifier:
@@ -368,11 +396,20 @@ final class AppModel {
     /// that can't start would be started over and over.
     static let retryDelays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2), .seconds(4), .seconds(5)]
 
+    /// How long to wait before logging in over ssh again. Longer than for a socket: a server may
+    /// shut out whoever keeps failing to log in.
+    static let sshRetryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+
     init(defaults: UserDefaults = .standard, environment: Environment = Environment(), connects: Bool = true) {
         self.defaults = defaults
         self.environment = environment
         loginItem = environment.loginItem.state()
         socketPath = defaults.string(forKey: Keys.socketPath) ?? ControlClient.defaultSocketPath
+        let lastRemote = RemoteReflector(
+            destination: defaults.string(forKey: Keys.sshDestination) ?? "",
+            socketPath: defaults.string(forKey: Keys.remoteSocketPath) ?? "")
+        self.lastRemote = lastRemote
+        remote = defaults.bool(forKey: Keys.connectsOverSSH) && !lastRemote.destination.isEmpty ? lastRemote : nil
         answersPrompts = defaults.object(forKey: Keys.answersPrompts) as? Bool ?? true
         notifiesOfPrompts = defaults.object(forKey: Keys.notifiesOfPrompts) as? Bool ?? true
         notificationActions =
@@ -582,7 +619,13 @@ final class AppModel {
 
     var isConnected: Bool { connection == .connected }
 
-    private var client: any ControlAPI { environment.client(socketPath) }
+    /// What to ask of the reflector with. With a remote one that is through the tunnel, and never
+    /// the reflector on this Mac in its place.
+    private func client() throws -> any ControlAPI {
+        guard let remote else { return environment.client(socketPath) }
+        guard let tunnel, tunnel.isOpen else { throw TunnelFailure.ended(remote.destination, said: "") }
+        return environment.client(tunnel.socketPath)
+    }
 
     private func named<Value>(
         _ items: [String: Value]?, by areInOrder: (Value, Value) -> Bool
@@ -612,9 +655,8 @@ final class AppModel {
 
     /// Asks the reflector what it counted. What it said before stays if it can't say now.
     func refreshMetrics() async {
-        let client = client
         do {
-            let metrics = try await client.metrics()
+            let metrics = try await client().metrics()
             // Only what changed: a pane that shows these is drawn anew when they are set.
             if metrics != self.metrics {
                 self.metrics = metrics
@@ -629,6 +671,18 @@ final class AppModel {
 
     func reconnect() {
         start()
+    }
+
+    /// Ends the connection for good, when the app quits.
+    func disconnect() {
+        generation += 1
+        task?.cancel()
+        closeTunnel()
+    }
+
+    private func closeTunnel() {
+        tunnel?.close()
+        tunnel = nil
     }
 
     // MARK: - The service
@@ -647,7 +701,10 @@ final class AppModel {
         let chosenProgram = Self.path(serviceProgramChoice)
         let program: String? = if let chosenProgram { chosenProgram } else { await host.findProgram() }
         var configFile = Self.path(serviceConfigChoice).map(ServiceHost.configFile(at:))
-        if configFile == nil, let running = self.state?.settings.configFile, !running.isEmpty { configFile = running }
+        // A remote reflector's is a file on another machine.
+        if configFile == nil, remote == nil, let running = self.state?.settings.configFile, !running.isEmpty {
+            configFile = running
+        }
         if configFile == nil { configFile = state.agent?.configFile }
         if configFile == nil, let program { configFile = await host.configFile(of: program) }
         // Only what changed: the pane is drawn anew when these are set.
@@ -752,10 +809,11 @@ final class AppModel {
 
     /// - Parameter name: what is done, for the log. It names things by the reflector's ids.
     private func perform(_ name: String, _ action: @escaping @Sendable (any ControlAPI) async throws -> Void) {
-        let client = client
+        // The reflector that is there now, whichever the app has gone to by the time this runs.
+        let client = Result { try client() }
         Task {
             do {
-                try await action(client)
+                try await action(client.get())
                 Log.actions.notice("Done: \(name, privacy: .public)")
             } catch {
                 Log.actions.error("Couldn't \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
@@ -772,6 +830,7 @@ final class AppModel {
         notifier?.withdrawAll()
         activities?.endAll()
         task?.cancel()
+        closeTunnel()
         failures = 0
         lastFailure = nil
         generation += 1
@@ -784,10 +843,11 @@ final class AppModel {
     private func run(generation: Int) async {
         while generation == self.generation {
             connection = .connecting
-            Log.connection.info("Connecting to the reflector at \(self.socketPath)")
-            let client = client
+            Log.connection.info("Connecting to the reflector at \(self.reflectorPlace)")
             var reason = String(localized: "The reflector closed the connection.")
             do {
+                try await openTunnel(generation: generation)
+                let client = try client()
                 for try await message in client.stream(answersPrompts: answersPrompts) {
                     guard generation == self.generation else { return }
                     try handle(message, client: client)
@@ -798,6 +858,8 @@ final class AppModel {
                 reason = error.localizedDescription
             }
             guard generation == self.generation else { return }
+            // Over ssh, all the client sees is a socket that closed: ssh knows why.
+            if let trouble = tunnel?.takeTrouble() { reason = trouble }
             for prompt in (state?.prompts ?? [:]).keys {
                 notifier?.withdraw(id: prompt)
                 activities?.end(id: prompt)
@@ -807,10 +869,25 @@ final class AppModel {
                 "Not connected, after \(self.failures) failures in a row: \(reason, privacy: .public)")
             connection = .disconnected(reason: reason)
             lastFailure = reason
-            let delay = Self.retryDelays[min(failures, Self.retryDelays.count - 1)]
+            // A tunnel that is still there is used again, and costs no login.
+            let logsIn = remote != nil && tunnel?.isOpen != true
+            let delays = logsIn ? Self.sshRetryDelays : Self.retryDelays
+            let delay = delays[min(failures, delays.count - 1)]
             failures += 1
             await environment.pause(delay)
         }
+    }
+
+    /// Makes the way to a remote reflector, unless it is there already.
+    private func openTunnel(generation: Int) async throws {
+        guard let remote, tunnel?.isOpen != true else { return }
+        closeTunnel()
+        let opened = try await environment.openTunnel(remote)
+        guard generation == self.generation else {
+            opened.close()
+            throw CancellationError()
+        }
+        tunnel = opened
     }
 
     private func handle(_ message: Message, client: any ControlAPI) throws {
