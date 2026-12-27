@@ -1293,6 +1293,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         let second = app.outlines.buttons.matching(NSPredicate(format: "label CONTAINS %@", "mock-host")).firstMatch
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
+        XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
         second.click()
         let refusal = app.staticTexts.matching(
             NSPredicate(format: "value BEGINSWITH %@", "ssh doesn't know mock-host yet.")
@@ -1306,7 +1307,9 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         XCTAssertEqual(server.connectionCount, 1)
         XCTAssertEqual(reflector.followerCount, 1)
         XCTAssertEqual(other.followerCount, 1)
-        XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
+        // The service is this Mac's, and not to be taken for that of the one shown.
+        XCTAssertFalse(app.outlines.staticTexts["Service"].exists)
+        XCTAssertTrue(app.outlines.staticTexts["Upstreams"].exists)
 
         // A prompt of each. The panel has both, whichever the window shows, and says whose they are.
         let theirs = other.openPrompt(identity: "ci-runner", repository: "git@example.com:other/asks")
@@ -1333,6 +1336,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 5))
         XCTAssertEqual(reflector.followerCount, 1)
         XCTAssertFalse(app.outlines.staticTexts["Reflectors"].exists)
+        XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
     }
 
     /// Reflectors by these names after the first, "This Mac", all of them connected.

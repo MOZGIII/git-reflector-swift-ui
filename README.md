@@ -140,7 +140,7 @@ fifteen or so. What tells you of prompts, keys and refusals says which reflector
 the switches for that in Settings hold for all of them.
 
 Service is about this Mac alone: the reflector at the default control socket, or else the first
-with a local socket.
+with a local socket. It is in the sidebar while the window shows a reflector with a local socket.
 
 ### A reflector over SSH
 
@@ -164,7 +164,7 @@ tell that a socket and an ssh destination lead to the same one, and would show i
   which ssh doesn't forward.
 
 The service and the configuration file of a remote reflector are out of the app's reach: there
-is no "Open in Editor", no Service unless there is one with a local socket too, and the
+is no "Open in Editor", no Service in the sidebar while the window shows it, and the
 `git-reflector` commands the app offers to copy are to be run where the reflector is. When the
 connection drops the app logs in again, less and less often, up to once a minute. While it holds
 and no reflector answers over it, the app logs in anew now and then all the same, in case the

@@ -13,6 +13,9 @@ struct MainWindow: View {
 
     var body: some View {
         let reflector = model.selected
+        // The service is this Mac's. Beside a reflector on another machine it would look like that
+        // one's, which is out of the app's reach.
+        let showsService = model.serviceReflector != nil && reflector.remote == nil
         NavigationSplitView {
             List(selection: $pane) {
                 // With one there is nothing to choose from.
@@ -30,30 +33,29 @@ struct MainWindow: View {
                     }
                 }
                 Section("Live") {
-                    Label("Activity", systemImage: "arrow.left.arrow.right")
+                    SidebarLabel(title: "Activity", symbol: "arrow.left.arrow.right")
                         .badge(reflector.transfers.count)
                         .tag(Pane.activity)
-                    Label("Prompts", systemImage: "hand.raised")
+                    SidebarLabel(title: "Prompts", symbol: "hand.raised")
                         .badge(reflector.prompts.count)
                         .tag(Pane.prompts)
-                    Label("Unknown Keys", systemImage: "key")
+                    SidebarLabel(title: "Unknown Keys", symbol: "key")
                         .badge(reflector.unknownKeys.count)
                         .tag(Pane.unknownKeys)
-                    Label("Access Refusals", systemImage: "nosign")
+                    SidebarLabel(title: "Access Refusals", symbol: "nosign")
                         .badge(reflector.accessRefusals.count)
                         .tag(Pane.refusals)
-                    Label("Metrics", systemImage: "chart.bar").tag(Pane.metrics)
+                    SidebarLabel(title: "Metrics", symbol: "chart.bar").tag(Pane.metrics)
                 }
                 Section("Configuration") {
-                    Label("Identities", systemImage: "person.2").tag(Pane.identities)
-                    Label("Access Rules", systemImage: "checklist").tag(Pane.rules)
-                    Label("Rewrites", systemImage: "arrow.triangle.swap").tag(Pane.rewrites)
-                    Label("Upstreams", systemImage: "server.rack").tag(Pane.upstreams)
+                    SidebarLabel(title: "Identities", symbol: "person.2").tag(Pane.identities)
+                    SidebarLabel(title: "Access Rules", symbol: "checklist").tag(Pane.rules)
+                    SidebarLabel(title: "Rewrites", symbol: "arrow.triangle.swap").tag(Pane.rewrites)
+                    SidebarLabel(title: "Upstreams", symbol: "server.rack").tag(Pane.upstreams)
                 }
-                // The service that runs a remote reflector is out of the app's reach.
-                if model.serviceReflector != nil {
+                if showsService {
                     Section("This Mac") {
-                        Label("Service", systemImage: "gearshape.2").tag(Pane.service)
+                        SidebarLabel(title: "Service", symbol: "gearshape.2").tag(Pane.service)
                     }
                 }
             }
@@ -80,8 +82,8 @@ struct MainWindow: View {
             }
         }
         .environment(reflector)
-        .onChange(of: model.serviceReflector == nil) { _, isNone in
-            if isNone, pane == .service { pane = .activity }
+        .onChange(of: showsService) { _, shows in
+            if !shows, pane == .service { pane = .activity }
         }
         .onChange(of: model.requestedPane, initial: true) { _, requested in
             guard let requested else { return }
@@ -128,6 +130,23 @@ struct MainWindow: View {
         case .rewrites: RewritesView(settings: state.settings)
         case .upstreams: UpstreamsView(settings: state.settings)
         case .service: ServiceView()
+        }
+    }
+}
+
+/// A pane in the sidebar. Its symbol says its color itself: macOS gives the symbols of a sidebar
+/// theirs only a moment after the window is there, and until then they can't be seen.
+private struct SidebarLabel: View {
+    var title: LocalizedStringKey
+    var symbol: String
+    @Environment(\.appearsActive) private var appearsActive
+
+    var body: some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(appearsActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
         }
     }
 }
