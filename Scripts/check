@@ -1,0 +1,23 @@
+#!/bin/bash
+# Runs every check that isn't a test, one after another, and says at the end which failed: the
+# format, the string catalogs, and the build of the app as it is released.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+failed=()
+check() {
+  # In GitHub Actions each check is a group of the log to open by itself.
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] && echo "::group::$*" || echo "== $*"
+  "$@" || failed+=("$*")
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] && echo "::endgroup::" || echo
+}
+
+check ./Scripts/format --check
+check ./Scripts/sync-strings --check
+check ./Scripts/build-app
+
+[[ ${#failed[@]} -gt 0 ]] || { echo "All checks passed."; exit 0; }
+for name in "${failed[@]}"; do
+  [[ "${GITHUB_ACTIONS:-}" == "true" ]] && echo "::error title=Check failed::$name" || echo "Failed: $name"
+done
+exit 1

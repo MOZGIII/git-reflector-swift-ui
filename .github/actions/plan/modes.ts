@@ -19,17 +19,11 @@ export const code = {
     run: "./Scripts/test-app",
     keepsTestResults: true,
   },
-  build: {
-    name: "build for release",
-    run: "./Scripts/build-app",
-  },
-  format: {
-    name: "format",
-    run: "./Scripts/format --check",
-  },
-  strings: {
-    name: "string catalogs",
-    run: "./Scripts/sync-strings --check",
+  // One mode for all of these: every mode takes a runner, GitHub has few with this Xcode, and a
+  // job that gets none in a quarter of an hour is cancelled.
+  check: {
+    name: "check",
+    run: "./Scripts/check",
   },
 } satisfies Modes;
 

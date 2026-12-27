@@ -354,11 +354,15 @@ its jobs from `.github/actions/plan`: each mode in `modes.ts` on each platform i
 ```bash
 Scripts/test-package          # the package's tests
 Scripts/test-app              # the scheme's test plan
-Scripts/build-app             # the app as it is released
-Scripts/version-settings      # what a tag builds the app as
+Scripts/check                 # these three, one after another:
 Scripts/format --check        # swift-format, strictly, and the project file as Xcode writes it
 Scripts/sync-strings --check  # the string catalogs have every text the code has
+Scripts/build-app             # the app as it is released
+Scripts/version-settings      # what a tag builds the app as
 ```
+
+The checks are one job because each job takes a runner, and GitHub has few with Xcode 27: a job
+that gets none in a quarter of an hour is cancelled.
 
 CI also runs [typos](https://github.com/crate-ci/typos) over everything; `typos.toml` is where
 a word it is wrong about goes.
