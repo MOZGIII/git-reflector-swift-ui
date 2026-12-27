@@ -110,7 +110,7 @@ import Testing
         let model = try await several(2, in: harness)
         let isPicked = Box(false)
         let screen = show(
-            SidebarReflector(reflector: model.reflectors[1], isSelected: false) { isPicked.value = true }, of: model)
+            SidebarReflectors { isPicked.value = $0.id == model.reflectors[1].id }, of: model)
         defer { screen.close() }
         try await screen.waits(for: "Server 2")
         let row = try #require(screen.texts.first { $0.contains("Server 2") })

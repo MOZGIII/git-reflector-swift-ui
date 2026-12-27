@@ -20,17 +20,8 @@ struct MainWindow: View {
             List(selection: $pane) {
                 // With one there is nothing to choose from.
                 if model.reflectors.count > 1 {
-                    Section("Reflectors") {
-                        if model.hasManyReflectors {
-                            ReflectorSwitcher(select: show)
-                        } else {
-                            ForEach(model.reflectors) { one in
-                                SidebarReflector(reflector: one, isSelected: one.id == reflector.id) {
-                                    show(one)
-                                }
-                            }
-                        }
-                    }
+                    SidebarReflectors(select: show)
+                        .selectionDisabled()
                 }
                 Section("Live") {
                     SidebarLabel(title: "Activity", symbol: "arrow.left.arrow.right")
@@ -167,32 +158,36 @@ private struct SidebarSymbol: View {
     }
 }
 
-/// One of several reflectors in the sidebar: whether it is connected, how many prompts wait
-/// there, and a click that has the window show it.
-struct SidebarReflector: View {
-    var reflector: Reflector
-    var isSelected: Bool
-    var select: () -> Void
+/// How the sidebar shows the reflectors: all of them, or the one that is shown and a way to the
+/// others. Automatically it is all of them while they are few.
+enum ReflectorsInSidebar: String, CaseIterable {
+    case automatic, list, switcher
+}
+
+/// The reflectors at the top of the sidebar. What is picked here is what all the panes under it
+/// are of, so it is in a box of its own, and doesn't look like one more of them.
+struct SidebarReflectors: View {
+    @Environment(AppModel.self) private var model
+    var select: (Reflector) -> Void
 
     var body: some View {
-        Button(action: select) {
-            HStack(spacing: 8) {
-                ConnectionDot(connection: reflector.connection)
-                Text(reflector.title)
-                    .fontWeight(isSelected ? .semibold : nil)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 0)
-                if isSelected {
-                    Image(systemName: "checkmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        VStack(spacing: 2) {
+            if model.sidebarHasSwitcher {
+                ReflectorSwitcher(select: select)
+            } else {
+                ForEach(model.reflectors) { reflector in
+                    PickerRow(reflector: reflector, isSelected: reflector.id == model.selected.id) {
+                        select(reflector)
+                    }
                 }
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .badge(reflector.prompts.count)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .help(reflector.location)
+        .padding(4)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Reflectors")
+        .accessibilityIdentifier("sidebar-reflectors")
     }
 }
 
@@ -202,6 +197,7 @@ struct ReflectorSwitcher: View {
     @Environment(AppModel.self) private var model
     var select: (Reflector) -> Void
     @State private var isPicking = false
+    @State private var isHovered = false
 
     var body: some View {
         Button {
@@ -219,9 +215,12 @@ struct ReflectorSwitcher: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
             }
-            .contentShape(Rectangle())
+            .padding(.horizontal, 8)
+            .frame(height: 40)
+            .pickable(isHovered: isHovered)
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .accessibilityIdentifier("reflector-switcher")
         .popover(isPresented: $isPicking, arrowEdge: .trailing) {
             ReflectorPicker { picked in
@@ -309,6 +308,17 @@ struct ReflectorPicker: View {
 
 }
 
+extension View {
+    /// The look of something to pick a reflector with: all of it is there to click, and it says so
+    /// under the pointer.
+    fileprivate func pickable(isSelected: Bool = false, isHovered: Bool) -> some View {
+        background(
+            Color.primary.opacity(isSelected ? 0.12 : isHovered ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 6)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
 private struct PickerRow: View {
     static let height: CGFloat = 30
     var reflector: Reflector
@@ -326,17 +336,19 @@ private struct PickerRow: View {
                     .truncationMode(.middle)
                 Spacer(minLength: 8)
                 if !reflector.prompts.isEmpty {
-                    Label("\(reflector.prompts.count)", systemImage: "hand.raised.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("\(reflector.prompts.count) prompts")
+                    // Each part has the color by itself: a sidebar gives a label's symbol its own.
+                    HStack(spacing: 3) {
+                        Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+                        Text("\(reflector.prompts.count)").foregroundStyle(.orange)
+                    }
+                    .font(.caption)
+                    .accessibilityElement()
+                    .accessibilityLabel("\(reflector.prompts.count) prompts")
                 }
-                if isSelected { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
             }
             .padding(.horizontal, 8)
             .frame(height: Self.height)
-            .background(.quaternary.opacity(isHovered ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
+            .pickable(isSelected: isSelected, isHovered: isHovered)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

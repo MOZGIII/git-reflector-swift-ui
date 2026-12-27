@@ -1341,7 +1341,9 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         app.launchArguments += ["-showsPromptPanel", "<true/>"]
         app.launch()
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.outlines.staticTexts["Reflectors"].exists)
+        // With one there is nothing to pick from.
+        let box = app.outlines.descendants(matching: .any)["sidebar-reflectors"]
+        XCTAssertFalse(box.exists)
 
         openSettings("Reflectors")
         let add = app.buttons["Add Reflector…"]
@@ -1360,7 +1362,11 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].exists)
         XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
-        second.click()
+        XCTAssertTrue(box.exists)
+        // All of its row is there to click, down to the edge.
+        XCTAssertGreaterThanOrEqual(second.frame.height, 28)
+        second.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: second.frame.height - 2)).click()
         let refusal = app.staticTexts.matching(
             NSPredicate(format: "value BEGINSWITH %@", "ssh doesn't know mock-host yet.")
         ).firstMatch
@@ -1391,9 +1397,19 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         }
         XCTAssertFalse(reflector.requests.contains { $0.contains("answer") })
 
-        // One that is removed is left at once, and the other stays as it was.
+        // Settings has the sidebar show them another way.
         openSettings("Reflectors")
         XCTAssertTrue(app.buttons["Remove…"].waitForExistence(timeout: 5))
+        let kind = app.popUpButtons["In the sidebar"]
+        XCTAssertFalse(app.outlines.buttons["reflector-switcher"].exists)
+        kind.click()
+        app.menuItems["A switcher"].click()
+        XCTAssertTrue(app.outlines.buttons["reflector-switcher"].waitForExistence(timeout: 5))
+        kind.click()
+        app.menuItems["A list"].click()
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+
+        // One that is removed is left at once, and the other stays as it was.
         app.buttons["Remove…"].click()
         let confirm = app.sheets.buttons["Remove"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
@@ -1401,7 +1417,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         wait("ssh to log out") { server.connectionCount == 0 }
         XCTAssertTrue(app.staticTexts["git@github.com:myorg/backend"].waitForExistence(timeout: 5))
         XCTAssertEqual(reflector.followerCount, 1)
-        XCTAssertFalse(app.outlines.staticTexts["Reflectors"].exists)
+        XCTAssertFalse(box.exists)
         XCTAssertTrue(app.outlines.staticTexts["Service"].exists)
     }
 

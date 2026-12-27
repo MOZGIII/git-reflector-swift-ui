@@ -295,6 +295,9 @@
     "A command" : {
 
     },
+    "A list" : {
+
+    },
     "A notification offers" : {
 
     },
@@ -305,6 +308,9 @@
 
     },
     "A rule names this identity for the repository and doesn't allow what was asked. This shows that rule, where the reflector's configuration is; `git-reflector repositories replace` then changes it." : {
+
+    },
+    "A switcher" : {
 
     },
     "Accepted" : {
@@ -405,6 +411,9 @@
 
     },
     "At the top, in the middle" : {
+
+    },
+    "Automatic" : {
 
     },
     "By the menu bar, with a button for each answer, the way macOS shows what an app is in the middle of." : {
@@ -606,6 +615,9 @@
 
     },
     "In progress" : {
+
+    },
+    "In the sidebar" : {
 
     },
     "Install" : {

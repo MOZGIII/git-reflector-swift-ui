@@ -196,6 +196,25 @@ import Testing
         model.disconnect()
     }
 
+    /// The sidebar has all of them while they are few, unless the user has it another way.
+    @Test func theUserSaysHowTheSidebarShowsThem() {
+        let harness = Harness()
+        let model = AppModel(defaults: harness.defaults, environment: harness.environment, connects: false)
+        for number in 2...3 { model.add(ReflectorEntry(place: .here(socketPath: "/tmp/r\(number).sock"))) }
+        #expect(model.reflectorsInSidebar == .automatic)
+        #expect(!model.sidebarHasSwitcher)
+        model.reflectorsInSidebar = .switcher
+        #expect(model.sidebarHasSwitcher)
+        model.add(ReflectorEntry(place: .here(socketPath: "/tmp/r4.sock")))
+        model.reflectorsInSidebar = .automatic
+        #expect(model.sidebarHasSwitcher)
+        model.reflectorsInSidebar = .list
+        #expect(!model.sidebarHasSwitcher)
+
+        let next = AppModel(defaults: harness.defaults, environment: harness.environment, connects: false)
+        #expect(next.reflectorsInSidebar == .list)
+    }
+
     /// The buttons under what the menu bar opens stay on the screen, small ones too.
     @Test func theMenuLeavesRoomForItsButtons() {
         #expect(MenuBarView.room(on: 850) == 730)

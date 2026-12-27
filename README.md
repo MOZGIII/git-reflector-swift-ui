@@ -133,9 +133,10 @@ starts, so it takes a restart, or an install, to be there.
 Settings, under Reflectors, list the reflectors the app connects to. "Add Reflector…" adds one,
 on this Mac or on another machine, with a name if you want to call it something. The app is
 connected to all of them at once and answers the prompts of each: an answer goes to the
-reflector that asked, wherever you give it. With more than one, the sidebar has them at its top,
-and the panes show the one picked there. More than three are one row there, which opens a list
-to pick from, and the menu bar sums them up. There is no limit to how many; it is made for up to
+reflector that asked, wherever you give it. With more than one, the sidebar has them in a box at
+its top, and the panes show the one picked there. The box is a list of up to three, and with more
+a switcher, which opens a list to pick from; Settings can have it be either, however many there
+are. The menu bar sums up more than three. There is no limit to how many; it is made for up to
 fifteen or so. What tells you of prompts, keys and refusals says which reflector it is of, and
 the switches for that in Settings hold for all of them.
 

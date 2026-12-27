@@ -191,6 +191,7 @@ struct ConnectionSettings: View {
     private var canApply: Bool { isComplete && !isThereAlready && written != reflector?.entry }
 
     var body: some View {
+        @Bindable var model = model
         SettingsPage {
             PaneSection {
                 list
@@ -205,6 +206,14 @@ struct ConnectionSettings: View {
                     }
                 }
                 .paneRowPadding()
+                // With one the sidebar has nothing to pick from.
+                if model.reflectors.count > 1 {
+                    PanePicker("In the sidebar", selection: $model.reflectorsInSidebar) {
+                        Text("Automatic").tag(ReflectorsInSidebar.automatic)
+                        Text("A list").tag(ReflectorsInSidebar.list)
+                        Text("A switcher").tag(ReflectorsInSidebar.switcher)
+                    }
+                }
             } footer: {
                 if model.reflectors.count > 1 {
                     PaneNote("The app is connected to all of them at once, and tells you of the prompts of each.")

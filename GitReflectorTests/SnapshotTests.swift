@@ -96,8 +96,8 @@ import Testing
             switch pane {
             case .connectionSettings: CGSize(width: 480, height: 430)
             case .connectionSettingsOverSSH: CGSize(width: 480, height: 510)
-            case .connectionSettingsOfMany: CGSize(width: 480, height: 610)
-            case .connectionSettingsOfSeveral: CGSize(width: 480, height: 490)
+            case .connectionSettingsOfMany: CGSize(width: 480, height: 648)
+            case .connectionSettingsOfSeveral: CGSize(width: 480, height: 528)
             case .generalSettings: CGSize(width: 480, height: 130)
             case .unknownKeySettings, .refusalSettings: CGSize(width: 480, height: 380)
             case .generalSettingsWaitingForMacOS: CGSize(width: 480, height: 210)

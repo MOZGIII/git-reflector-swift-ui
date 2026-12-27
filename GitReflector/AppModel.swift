@@ -273,6 +273,11 @@ final class AppModel {
         didSet { defaults.set(showsPromptPanel, forKey: Keys.showsPromptPanel) }
     }
 
+    /// How the sidebar shows the reflectors, when there is more than one.
+    var reflectorsInSidebar: ReflectorsInSidebar {
+        didSet { defaults.set(reflectorsInSidebar.rawValue, forKey: Keys.reflectorsInSidebar) }
+    }
+
     var promptPanelPlace: PromptPanelPlace {
         didSet { defaults.set(promptPanelPlace.rawValue, forKey: Keys.promptPanelPlace) }
     }
@@ -370,6 +375,7 @@ final class AppModel {
         static let serviceConfig = "serviceConfig"
         static let showsLiveActivity = "showsLiveActivity"
         static let promptPanelPlace = "promptPanelPlace"
+        static let reflectorsInSidebar = "reflectorsInSidebar"
         static let editorKind = "editorKind"
         static let editorApp = "editorApp"
         static let editorCommand = "editorCommand"
@@ -453,6 +459,8 @@ final class AppModel {
         serviceProgramChoice = defaults.string(forKey: Keys.serviceProgram) ?? ""
         serviceConfigChoice = defaults.string(forKey: Keys.serviceConfig) ?? ""
         promptPanelPlace = defaults.string(forKey: Keys.promptPanelPlace).flatMap(PromptPanelPlace.init) ?? .topRight
+        reflectorsInSidebar =
+            defaults.string(forKey: Keys.reflectorsInSidebar).flatMap(ReflectorsInSidebar.init) ?? .automatic
         editorKind = defaults.string(forKey: Keys.editorKind).flatMap(EditorKind.init) ?? .system
         editorApp = defaults.string(forKey: Keys.editorApp) ?? ""
         editorCommand = defaults.string(forKey: Keys.editorCommand) ?? ""
@@ -527,6 +535,15 @@ final class AppModel {
     /// More of them are summed up.
     static let fewReflectors = 3
     var hasManyReflectors: Bool { reflectors.count > Self.fewReflectors }
+
+    /// Whether the sidebar has the one that is shown, to pick another from, and not all of them.
+    var sidebarHasSwitcher: Bool {
+        switch reflectorsInSidebar {
+        case .automatic: hasManyReflectors
+        case .list: false
+        case .switcher: true
+        }
+    }
 
     /// What to know of the reflectors other than the one shown, the most pressing first.
     enum Elsewhere: Equatable {
