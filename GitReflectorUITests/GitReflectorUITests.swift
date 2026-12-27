@@ -1541,8 +1541,9 @@ nonisolated final class GitReflectorUITests: XCTestCase {
             OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
     }
 
-    /// Clicks the middle of it. Left to find a place to click by itself, XCTest at times asks a
-    /// process that doesn't answer, for a minute, and what shows a key or a refusal is gone by then.
+    /// Clicks the middle of it. Left to find a place to click by itself, XCTest may ask the process
+    /// of macOS that draws Live Activities, WidgetRenderer_Activities. That one never answers, XCTest
+    /// waits for a minute, and what shows a key or a refusal is gone by then.
     @MainActor private func clickLiveActivity() {
         liveActivity.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
