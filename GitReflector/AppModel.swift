@@ -451,6 +451,28 @@ final class AppModel {
             ?? reflectors.first { $0.socketPath != nil }
     }
 
+    /// Up to this many reflectors are shown each by itself, where there is room for a few only.
+    /// More of them are summed up.
+    static let fewReflectors = 3
+    var hasManyReflectors: Bool { reflectors.count > Self.fewReflectors }
+
+    /// What to know of the reflectors other than the one shown, the most pressing first.
+    enum Elsewhere: Equatable {
+        case prompts(at: Int)
+        case notConnected(Int)
+        case nothing
+    }
+
+    var elsewhere: Elsewhere {
+        let others = reflectors.filter { $0.id != selected.id }
+        let asking = others.count { !$0.prompts.isEmpty }
+        if asking > 0 { return .prompts(at: asking) }
+        let away = others.count {
+            if case .disconnected = $0.connection { true } else { $0.lastFailure != nil }
+        }
+        return away > 0 ? .notConnected(away) : .nothing
+    }
+
     /// The name to say a reflector by, where there is more than one it could be.
     func label(of reflector: Reflector) -> String? {
         reflectors.count > 1 ? reflector.title : nil

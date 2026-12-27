@@ -175,6 +175,32 @@ import Testing
         }
     }
 
+    /// What the sidebar says of those the window doesn't show, with too many to list.
+    @Test func manyAreSummedUp() async throws {
+        let harness = harness()
+        let (model, _, second) = try await connected(harness)
+        #expect(!model.hasManyReflectors)
+        #expect(model.elsewhere == .prompts(at: 1))
+        harness.other.send(Fixture.promptClosed("p1", revision: 2))
+        try await eventually { second.prompts.isEmpty }
+        // The one that is shown has a prompt too, and that isn't elsewhere.
+        #expect(model.elsewhere == .nothing)
+        harness.other.close()
+        try await eventually { model.elsewhere == .notConnected(1) }
+
+        for number in 3...15 { model.add(ReflectorEntry(place: .here(socketPath: "/tmp/r\(number).sock"))) }
+        #expect(model.reflectors.count == 15)
+        #expect(model.hasManyReflectors)
+        model.disconnect()
+    }
+
+    /// The buttons under what the menu bar opens stay on the screen, small ones too.
+    @Test func theMenuLeavesRoomForItsButtons() {
+        #expect(MenuBarView.room(on: 850) == 730)
+        #expect(MenuBarView.room(on: 250) == 200)
+        #expect(MenuBarView.room(on: nil) == 680)
+    }
+
     @Test func theServiceIsThatOfTheOneOnThisMac() async throws {
         let harness = Harness()
         harness.defaults.set(

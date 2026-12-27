@@ -153,7 +153,7 @@ struct LoginItemTrouble: View {
 }
 
 /// The reflectors the app connects to, all at once, and where the one picked among them is: at a
-/// socket on this Mac, or on another machine that ssh reaches. What is written takes effect with
+/// socket on this Mac, or one that ssh reaches. What is written takes effect with
 /// Connect, and not with every letter.
 struct ConnectionSettings: View {
     @Environment(AppModel.self) private var model
@@ -193,7 +193,7 @@ struct ConnectionSettings: View {
     var body: some View {
         SettingsPage {
             PaneSection {
-                ForEach(model.reflectors) { row($0) }
+                list
                 HStack {
                     if edited == nil {
                         Text("New reflector").foregroundStyle(.secondary)
@@ -216,8 +216,8 @@ struct ConnectionSettings: View {
             PaneSection {
                 field("Name", text: $name, prompt: Text(verbatim: isComplete ? unnamed : ""), isCode: false)
                 PanePicker("Reflector", selection: $isRemote) {
-                    Text("On this Mac").tag(false)
-                    Text("On another machine, over SSH").tag(true)
+                    Text("Local socket").tag(false)
+                    Text("Over SSH").tag(true)
                 }
                 if isRemote {
                     field("SSH destination", text: $destination, prompt: Text("user@host"))
@@ -281,32 +281,61 @@ struct ConnectionSettings: View {
         return written.place == reflector.entry.place && written.name != reflector.entry.name
     }
 
+    private static let rowHeight: CGFloat = 34
+    /// More reflectors than this scroll: the window has to leave room for the fields under them.
+    private static let rowLimit = 5
+
+    private var list: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(model.reflectors) { reflector in
+                        row(reflector)
+                        if reflector.id != model.reflectors.last?.id {
+                            Divider().padding(.horizontal, PaneRowMetrics.inset)
+                        }
+                    }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            // Half a row more says that there are more.
+            .frame(
+                height: model.reflectors.count > Self.rowLimit
+                    ? (CGFloat(Self.rowLimit) + 0.5) * (Self.rowHeight + 1)
+                    : CGFloat(model.reflectors.count) * (Self.rowHeight + 1) - 1
+            )
+            .onChange(of: edited, initial: true) { _, edited in
+                if let edited { scroll.scrollTo(edited) }
+            }
+        }
+    }
+
     private func row(_ reflector: Reflector) -> some View {
         Button {
             edit(reflector)
         } label: {
             HStack(spacing: 8) {
                 ConnectionDot(connection: reflector.connection)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(reflector.title)
-                    if reflector.title != reflector.location {
-                        Text(reflector.location)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .lineLimit(1)
-                .truncationMode(.middle)
+                Text(reflector.title)
+                    .layoutPriority(1)
                 Spacer(minLength: 8)
+                if reflector.title != reflector.location {
+                    Text(reflector.location)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                }
                 if reflector.id == edited, model.reflectors.count > 1 {
                     Image(systemName: "checkmark").foregroundStyle(.secondary)
                 }
             }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, PaneRowMetrics.inset)
+            .frame(height: Self.rowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(reflector.id == edited ? .isSelected : [])
-        .paneRowPadding()
     }
 
     private func field(_ title: LocalizedStringKey, text: Binding<String>, prompt: Text, isCode: Bool = true)

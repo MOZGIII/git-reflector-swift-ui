@@ -20,7 +20,7 @@ import Testing
     enum Pane: String, CaseIterable {
         case activity, unknownKeys, refusals, metrics, allMetrics, identities, rules, rewrites, upstreams
         case generalSettings, generalSettingsWaitingForMacOS, unknownKeySettings, refusalSettings, connectionSettings,
-            connectionSettingsOverSSH, connectionSettingsOfSeveral, remoteRules,
+            connectionSettingsOverSSH, connectionSettingsOfSeveral, connectionSettingsOfMany, remoteRules,
             promptSettings,
             promptSettingsWithNotificationsOff, editorSettings
     }
@@ -70,14 +70,21 @@ import Testing
                         place: .overSSH(RemoteReflector(destination: "me@server.example"))),
                 ].map(\.stored), forKey: "reflectors")
         }
+        if pane == .connectionSettingsOfMany {
+            harness.defaults.set(
+                (1...15).map {
+                    ReflectorEntry(id: "r\($0)", name: "Server \($0)", place: .here(socketPath: "/tmp/r\($0).sock"))
+                }.map(\.stored), forKey: "reflectors")
+        }
         if pane == .connectionSettingsOverSSH || pane == .remoteRules {
             harness.defaults.set(true, forKey: "connectsOverSSH")
             harness.defaults.set("me@server.example", forKey: "sshDestination")
         }
         let model = harness.model()
-        try await eventually { harness.reflector.streams.count == 1 }
-        harness.reflector.send(Fixture.snapshot())
-        try await eventually { model.isConnected }
+        // All of the reflectors, and the tunnels to them, are the one fake.
+        try await eventually { harness.reflector.streams.count == model.reflectors.count }
+        harness.reflector.sendToAll(Fixture.snapshot())
+        try await eventually { model.reflectors.allSatisfy(\.isConnected) }
         if pane == .promptSettingsWithNotificationsOff {
             // The prompt of the fixture is closed first: it isn't what this picture is of.
             harness.reflector.send(Fixture.promptClosed("p1", revision: 2))
@@ -89,6 +96,7 @@ import Testing
             switch pane {
             case .connectionSettings: CGSize(width: 480, height: 430)
             case .connectionSettingsOverSSH: CGSize(width: 480, height: 510)
+            case .connectionSettingsOfMany: CGSize(width: 480, height: 610)
             case .connectionSettingsOfSeveral: CGSize(width: 480, height: 490)
             case .generalSettings: CGSize(width: 480, height: 130)
             case .unknownKeySettings, .refusalSettings: CGSize(width: 480, height: 380)
@@ -110,7 +118,9 @@ import Testing
             case .rules, .remoteRules: RulesView(settings: settings)
             case .rewrites: RewritesView(settings: settings)
             case .upstreams: UpstreamsView(settings: settings)
-            case .connectionSettings, .connectionSettingsOverSSH, .connectionSettingsOfSeveral: ConnectionSettings()
+            case .connectionSettings, .connectionSettingsOverSSH, .connectionSettingsOfSeveral,
+                .connectionSettingsOfMany:
+                ConnectionSettings()
             case .generalSettings, .generalSettingsWaitingForMacOS: GeneralSettings()
             case .unknownKeySettings: NoticeSettings(kind: .unknownKeys)
             case .refusalSettings: NoticeSettings(kind: .refusals)

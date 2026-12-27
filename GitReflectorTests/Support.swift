@@ -49,6 +49,11 @@ nonisolated final class FakeReflector: ControlAPI, @unchecked Sendable {
         _ = lock.withLock { continuations.last }?.yield(message)
     }
 
+    /// The same to every stream, where one fake stands for several reflectors.
+    func sendToAll(_ message: Message) {
+        for continuation in lock.withLock({ continuations }) { continuation.yield(message) }
+    }
+
     /// Ends the stream opened last, as a reflector that goes away does.
     func close(with error: (any Error)? = nil) {
         lock.withLock { continuations.last }?.finish(throwing: error)

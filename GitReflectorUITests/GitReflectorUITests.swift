@@ -1214,6 +1214,62 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         XCTAssertFalse(app.outlines.staticTexts["Reflectors"].exists)
     }
 
+    /// Reflectors by these names after the first, "This Mac", all of them connected.
+    @MainActor private func launch(alongside names: [String]) throws -> [MockReflector] {
+        var entries = ["{id=main;name=\"This Mac\";socketPath=\"\(reflector.socketPath)\";}"]
+        var others: [MockReflector] = []
+        for (index, name) in names.enumerated() {
+            let other = MockReflector(
+                socketPath: "/tmp/gr-ui-\(UUID().uuidString.prefix(8)).sock", state: MockReflector.state())
+            try other.start()
+            addTeardownBlock { other.stop() }
+            other.startTransfer(identity: "dev-box", repository: "git@github.com:myorg/service-\(index + 1)")
+            others.append(other)
+            entries.append("{id=r\(index + 1);name=\"\(name)\";socketPath=\"\(other.socketPath)\";}")
+        }
+        // In place of the one socket.
+        app.launchArguments.removeFirst(2)
+        app.launchArguments += ["-reflectors", "(\(entries.joined(separator: ",")))", "-selectedReflector", "main"]
+        app.launch()
+        wait("all to be connected", timeout: 15) { others.allSatisfy { $0.followerCount == 1 } }
+        return others
+    }
+
+    /// Fifteen take no more room than a few, and each is still a click or a few letters away.
+    @MainActor func testFindsItsWayAmongFifteenReflectors() throws {
+        let others = try launch(alongside: (2...15).map { "Server \($0)" })
+        let switcher = app.outlines.buttons["reflector-switcher"]
+        XCTAssertTrue(switcher.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.outlines.staticTexts["Upstreams"].isHittable)
+        others[13].openPrompt(identity: "ci-runner", repository: "git@example.com:fifteenth/asks")
+        wait("word of the prompt elsewhere") { switcher.label.hasSuffix("Prompts at 1 other") }
+
+        switcher.click()
+        let search = app.popovers.textFields["Find a reflector"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.typeText("15\r")
+        XCTAssertTrue(app.staticTexts["Connected to Server 15"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["git@github.com:myorg/service-14"].exists)
+        XCTAssertFalse(search.exists)
+
+        // What the menu bar opens ends above the bottom of the screen.
+        openMenu()
+        XCTAssertTrue(app.staticTexts["15 of 15 reflectors connected"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Quit"].isHittable)
+        // With all it has to say it is taller than the screen, and scrolls.
+        for (index, other) in others.prefix(6).enumerated() {
+            other.openPrompt(identity: "ci-runner", repository: "git@example.com:asks/\(index)")
+        }
+        XCTAssertTrue(app.staticTexts["and 4 more, in the app"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Quit"].isHittable)
+        app.typeKey(.escape, modifierFlags: [])
+
+        openSettings("Reflectors")
+        let connect = app.buttons["Connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Remove…"].isHittable)
+    }
+
     // MARK: - Whether the reflector is there
 
     @MainActor func testSaysWhenThereIsNoReflectorAndFindsOneThatComes() throws {

@@ -32,6 +32,16 @@
         }
       }
     },
+    "%@ · %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · %2$@ · %3$@"
+          }
+        }
+      }
+    },
     "%@ · %@ · from %@" : {
       "localizations" : {
         "en" : {
@@ -145,6 +155,60 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld access refusals"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld of %lld reflectors connected" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$lld reflectors connected"
+          }
+        }
+      }
+    },
+    "%lld others not connected" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld other not connected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld others not connected"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld prompts" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld prompt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld prompts"
                 }
               }
             }
@@ -480,6 +544,9 @@
     "Fetches and pushes show up here while the reflector relays them." : {
 
     },
+    "Find a reflector" : {
+
+    },
     "Finished" : {
 
     },
@@ -602,6 +669,9 @@
     "Live Activities of apps need macOS 27.3 or later" : {
 
     },
+    "Local socket" : {
+
+    },
     "Log" : {
 
     },
@@ -695,10 +765,16 @@
     "No upstreams" : {
 
     },
+    "None by that name" : {
+
+    },
     "None found" : {
 
     },
     "Not connected" : {
+
+    },
+    "Not connected: %@" : {
 
     },
     "Not installed" : {
@@ -769,19 +845,16 @@
     "OK" : {
 
     },
-    "On another machine, over SSH" : {
-
-    },
     "On in the configuration, from the next start" : {
-
-    },
-    "On this Mac" : {
 
     },
     "On, at %@" : {
 
     },
     "Once for each, not every time it comes again. Click the notification to see it in the app." : {
+
+    },
+    "One of %lld" : {
 
     },
     "Only when dismissed" : {
@@ -808,6 +881,9 @@
     "Open Notification Settings…" : {
 
     },
+    "Over SSH" : {
+
+    },
     "Overview" : {
 
     },
@@ -816,6 +892,28 @@
     },
     "Prompts" : {
 
+    },
+    "Prompts at %lld others" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Prompts at %lld other"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Prompts at %lld others"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "Prompts show in the app and in the menu bar only. A prompt nobody answers in time is refused." : {
 

@@ -18,9 +18,13 @@ struct MainWindow: View {
                 // With one there is nothing to choose from.
                 if model.reflectors.count > 1 {
                     Section("Reflectors") {
-                        ForEach(model.reflectors) { one in
-                            SidebarReflector(reflector: one, isSelected: one.id == reflector.id) {
-                                model.selectedID = one.id
+                        if model.hasManyReflectors {
+                            ReflectorSwitcher()
+                        } else {
+                            ForEach(model.reflectors) { one in
+                                SidebarReflector(reflector: one, isSelected: one.id == reflector.id) {
+                                    model.selectedID = one.id
+                                }
                             }
                         }
                     }
@@ -145,6 +149,135 @@ struct SidebarReflector: View {
         }
         .buttonStyle(.plain)
         .badge(reflector.prompts.count)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(reflector.location)
+    }
+}
+
+/// The reflector the window shows, in one row of the sidebar however many there are, with a word
+/// on the others when they want one. A click opens the list to pick another from.
+struct ReflectorSwitcher: View {
+    @Environment(AppModel.self) private var model
+    @State private var isPicking = false
+
+    var body: some View {
+        Button {
+            isPicking = true
+        } label: {
+            HStack(spacing: 8) {
+                ConnectionDot(connection: model.selected.connection)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.selected.title)
+                        .fontWeight(.semibold)
+                    others.font(.caption)
+                }
+                .lineLimit(1)
+                .truncationMode(.middle)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("reflector-switcher")
+        .popover(isPresented: $isPicking, arrowEdge: .trailing) {
+            ReflectorPicker { isPicking = false }
+        }
+    }
+
+    private var others: some View {
+        switch model.elsewhere {
+        case .prompts(let count): Text("Prompts at \(count) others").foregroundStyle(.orange)
+        case .notConnected(let count): Text("\(count) others not connected").foregroundStyle(.secondary)
+        case .nothing: Text("One of \(model.reflectors.count)").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The reflectors to pick from, those that match what is typed.
+struct ReflectorPicker: View {
+    @Environment(AppModel.self) private var model
+    var done: () -> Void
+    @State private var search = ""
+    @FocusState private var isSearching: Bool
+
+    private var matching: [Reflector] {
+        let search = search.trimmingCharacters(in: .whitespaces)
+        guard !search.isEmpty else { return model.reflectors }
+        return model.reflectors.filter {
+            $0.title.localizedCaseInsensitiveContains(search) || $0.location.localizedCaseInsensitiveContains(search)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Find a reflector", text: $search)
+                .textFieldStyle(.roundedBorder)
+                .focused($isSearching)
+                // Those that match by now: Return can come before the list is drawn again.
+                .onSubmit { if let first = matching.first { pick(first) } }
+                .padding(10)
+            Divider()
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(matching) { reflector in
+                            PickerRow(reflector: reflector, isSelected: reflector.id == model.selected.id) {
+                                pick(reflector)
+                            }
+                        }
+                    }
+                    .padding(5)
+                }
+                .onAppear { scroll.scrollTo(model.selected.id, anchor: .center) }
+            }
+            // As tall as the list, up to ten rows. It keeps its height while the search narrows it.
+            .frame(height: min(CGFloat(model.reflectors.count), 10) * PickerRow.height + 10)
+            .overlay {
+                if matching.isEmpty { Text("None by that name").foregroundStyle(.secondary) }
+            }
+        }
+        .frame(width: 280)
+        .onAppear { isSearching = true }
+    }
+
+    private func pick(_ reflector: Reflector) {
+        model.selectedID = reflector.id
+        done()
+    }
+}
+
+private struct PickerRow: View {
+    static let height: CGFloat = 30
+    var reflector: Reflector
+    var isSelected: Bool
+    var pick: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: 8) {
+                ConnectionDot(connection: reflector.connection)
+                Text(reflector.title)
+                    .fontWeight(isSelected ? .semibold : nil)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                if !reflector.prompts.isEmpty {
+                    Label("\(reflector.prompts.count)", systemImage: "hand.raised.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("\(reflector.prompts.count) prompts")
+                }
+                if isSelected { Image(systemName: "checkmark").font(.caption.weight(.semibold)) }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: Self.height)
+            .background(.quaternary.opacity(isHovered ? 1 : 0), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .help(reflector.location)
     }

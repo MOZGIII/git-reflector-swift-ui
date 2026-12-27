@@ -80,7 +80,7 @@ it with a workflow of its own that a release here asks for.
 
 The reflector needs a control socket: `control_socket = true` in its configuration. The socket's
 path, if it isn't `~/.git-reflector/control.sock`, is set in the app's Settings. For a reflector
-on another machine, see [below](#a-reflector-on-another-machine).
+on another machine, see [below](#a-reflector-over-ssh).
 
 The panes of the configuration have the reflector's configuration file under them, with "Open in
 Editor". The app picks no editor of its own: the file opens as it would from Finder, until
@@ -134,19 +134,25 @@ Settings, under Reflectors, list the reflectors the app connects to. "Add Reflec
 on this Mac or on another machine, with a name if you want to call it something. The app is
 connected to all of them at once and answers the prompts of each: an answer goes to the
 reflector that asked, wherever you give it. With more than one, the sidebar has them at its top,
-and the panes show the one picked there. What tells you of prompts, keys and refusals says which
-reflector it is of, and the switches for that in Settings hold for all of them.
+and the panes show the one picked there. More than three are one row there, which opens a list
+to pick from, and the menu bar sums them up. There is no limit to how many; it is made for up to
+fifteen or so. What tells you of prompts, keys and refusals says which reflector it is of, and
+the switches for that in Settings hold for all of them.
 
 Service is about this Mac alone: the reflector at the default control socket, or else the first
-on this Mac.
+with a local socket.
 
-### A reflector on another machine
+### A reflector over SSH
 
-In Settings, under Reflectors, pick "On another machine, over SSH" for one and give the
-destination as you would give it to `ssh`: `user@host`, or a `Host` of your `~/.ssh/config`. The
-app then runs the `ssh` of macOS and forwards the control socket over it, so your ssh
-configuration, keys, agent and known hosts all count. The control socket is looked for where git-reflector puts it,
-unless you name another.
+In Settings, under Reflectors, pick "Over SSH" for one and give the destination as you would give
+it to `ssh`: `user@host`, or a `Host` of your `~/.ssh/config`. The app then runs the `ssh` of
+macOS and forwards the control socket over it, so your ssh configuration, keys, agent and known
+hosts all count. The control socket is looked for where git-reflector puts it, unless you name
+another.
+
+It is mostly for another machine, but anything ssh gets to will do: a virtual machine, or another
+user of this Mac, whose socket isn't open to you. Give a reflector one way only. The app can't
+tell that a socket and an ssh destination lead to the same one, and would show its prompts twice.
 
 - Log in as the user the reflector runs as. It takes nobody else on its control socket.
 - ssh has to get in without asking anything: with a key that needs no passphrase typed, or one
@@ -154,13 +160,13 @@ unless you name another.
   connect once in Terminal to do that.
 - The server has to let that user run a command and forward Unix sockets
   (`AllowStreamLocalForwarding`), as OpenSSH's does unless told otherwise.
-- The other machine is one with a Unix shell. On Windows the control socket is a named pipe,
+- The machine it is on is one with a Unix shell. On Windows the control socket is a named pipe,
   which ssh doesn't forward.
 
 The service and the configuration file of a remote reflector are out of the app's reach: there
-is no "Open in Editor", no Service unless there is a reflector on this Mac too, and
-the `git-reflector` commands the app offers to copy are to be run on that machine.
-When the connection drops the app logs in again, less and less often, up to once a minute.
+is no "Open in Editor", no Service unless there is one with a local socket too, and the
+`git-reflector` commands the app offers to copy are to be run where the reflector is. When the
+connection drops the app logs in again, less and less often, up to once a minute.
 ssh ends with the app.
 
 ## Without a reflector

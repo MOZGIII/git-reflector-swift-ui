@@ -83,11 +83,14 @@ nonisolated final class PromptLiveActivities: PromptActivityShowing {
 
     func endAll() {
         guard #available(macOS 27.3, *) else { return }
+        // Those there are now: by the time the task runs a new one may be up, and that one stays.
+        let prompts = Set(Activity<PromptActivityAttributes>.activities.map(\.id))
+        let notices = Set(Activity<NoticeActivityAttributes>.activities.map(\.id))
         Task {
-            for activity in Activity<PromptActivityAttributes>.activities {
+            for activity in Activity<PromptActivityAttributes>.activities where prompts.contains(activity.id) {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
-            for activity in Activity<NoticeActivityAttributes>.activities {
+            for activity in Activity<NoticeActivityAttributes>.activities where notices.contains(activity.id) {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
