@@ -946,7 +946,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         let prompt = reflector.openPrompt(
             identity: "dev-box", repository: "git@example.com:team/service", service: "git-receive-pack")
         XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
-        liveActivity.click()
+        clickLiveActivity()
         let agent = XCUIApplication(bundleIdentifier: Self.menuBarAgent)
         XCTAssertTrue(agent.staticTexts["dev-box wants to push"].waitForExistence(timeout: 5))
         XCTAssertTrue(agent.staticTexts["git@example.com:team/service"].exists)
@@ -966,7 +966,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
     @MainActor func testDeniesInALiveActivity() throws {
         try launchShowingLiveActivities()
         XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity by the menu bar")
-        liveActivity.click()
+        clickLiveActivity()
         let deny = XCUIApplication(bundleIdentifier: Self.menuBarAgent).buttons["Deny"].firstMatch
         XCTAssertTrue(deny.waitForExistence(timeout: 5))
         deny.click()
@@ -1025,7 +1025,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
             ] as [String: Any],
         ])
         XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity for the key")
-        liveActivity.click()
+        clickLiveActivity()
         XCTAssertTrue(agent.staticTexts["SHA256:another"].waitForExistence(timeout: 5))
         agent.buttons["Dismiss"].firstMatch.click()
         wait("the Live Activity to go") { !self.liveActivity.exists }
@@ -1037,7 +1037,7 @@ nonisolated final class GitReflectorUITests: XCTestCase {
                 firstSeen: now, lastSeen: now),
         ])
         XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity for the refusal")
-        liveActivity.click()
+        clickLiveActivity()
         XCTAssertTrue(agent.staticTexts["git@github.com:myorg/frontend"].waitForExistence(timeout: 5))
         agent.buttons["Show"].firstMatch.click()
         // Shown means in the app, in its pane, and no longer by the menu bar.
@@ -1539,6 +1539,12 @@ nonisolated final class GitReflectorUITests: XCTestCase {
     private static var hasLiveActivities: Bool {
         ProcessInfo.processInfo.isOperatingSystemAtLeast(
             OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+    }
+
+    /// Clicks the middle of it. Left to find a place to click by itself, XCTest at times asks a
+    /// process that doesn't answer, for a minute, and what shows a key or a refusal is gone by then.
+    @MainActor private func clickLiveActivity() {
+        liveActivity.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
     }
 
     /// The app's Live Activity as it sits in the menu bar.
