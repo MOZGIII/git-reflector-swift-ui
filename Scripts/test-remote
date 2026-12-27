@@ -1,0 +1,151 @@
+#!/bin/bash
+# Runs the tests of a reflector on another machine against a real one: Debian in QEMU, with a
+# kernel, a network and an sshd of its own, and git-reflector as a service of a user there.
+# Needs `brew install qemu`. The first run downloads some 400 MB, which stays in
+# `build/other-machine`. A Mac that is a virtual machine itself can run it too, slowly.
+set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+reflector_version=v0.3.0
+image=debian-13-genericcloud-arm64.qcow2
+image_url=https://cloud.debian.org/images/cloud/trixie/latest
+archive=git-reflector-aarch64-unknown-linux-gnu.tar.gz
+archive_url=https://github.com/MOZGIII/git-reflector/releases/download/$reflector_version
+
+command -v qemu-system-aarch64 >/dev/null || { echo "QEMU is missing: brew install qemu" >&2; exit 1; }
+cache=$PWD/build/other-machine
+mkdir -p "$cache"
+fetch() { # <url> <file> <shasum's algorithm> <url of the checksums>
+  [[ -f "$cache/$2" ]] && return
+  curl -fsSL "$4" | grep " \*\{0,1\}$2\$" >"$cache/$2.sum"
+  curl -fL --progress-bar -o "$cache/$2.part" "$1"
+  [[ "$(shasum -a "$3" "$cache/$2.part" | cut -d' ' -f1)" == "$(cut -d' ' -f1 "$cache/$2.sum")" ]] ||
+    { echo "$2 isn't what its checksum says" >&2; exit 1; }
+  mv "$cache/$2.part" "$cache/$2"
+}
+fetch "$image_url/$image" "$image" 512 "$image_url/SHA512SUMS"
+fetch "$archive_url/$archive" "$archive" 256 "$archive_url/$archive.sha256"
+
+# Everything of this run, keys included, is in a folder that goes with it.
+run=$(mktemp -d /tmp/gr-machine-XXXXXX)
+machine=
+finish() {
+  if [[ -n "$machine" ]]; then
+    # A test may have left it standing still.
+    kill -CONT "$machine" 2>/dev/null || true
+    kill "$machine" 2>/dev/null || true
+    wait "$machine" 2>/dev/null || true
+  fi
+  cp "$run/console" "$cache/console.log" 2>/dev/null || true
+  rm -r "${run:?}"
+}
+trap finish EXIT
+
+for key in host user client stranger; do ssh-keygen -q -t ed25519 -N '' -C "$key" -f "$run/$key"; done
+free_port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+ssh_port=$(free_port)
+reflector_port=$(free_port)
+
+# What makes the image this machine: its host key, so that ssh can know it beforehand, and a
+# user whose services run without a login.
+mkdir "$run/seed"
+echo 'instance-id: other-machine' >"$run/seed/meta-data"
+{
+  echo '#cloud-config'
+  echo 'hostname: other-machine'
+  echo 'ssh_deletekeys: true'
+  echo 'ssh_genkeytypes: []'
+  echo 'ssh_keys:'
+  echo '  ed25519_private: |'
+  sed 's/^/    /' "$run/host"
+  echo "  ed25519_public: $(cat "$run/host.pub")"
+  echo 'users:'
+  echo '  - name: tester'
+  echo '    shell: /bin/bash'
+  echo "    ssh_authorized_keys: ['$(cat "$run/user.pub")']"
+  echo 'write_files:'
+  echo '  - path: /var/lib/systemd/linger/tester'
+  # The upstream is this machine as well, and what it serves says so and no more.
+  echo '  - path: /usr/local/bin/git-upload-pack'
+  echo "    permissions: '0755'"
+  echo '    content: |'
+  echo '      #!/bin/sh'
+  echo '      echo "served $1 on $(uname -s)"'
+} >"$run/seed/user-data"
+hdiutil makehybrid -quiet -iso -joliet -default-volume-name cidata -o "$run/seed.iso" "$run/seed"
+
+(cd "$run" && qemu-img create -q -f qcow2 -b "$cache/$image" -F qcow2 disk.qcow2)
+if [[ "$(sysctl -n kern.hv_support)" == 1 ]]; then processor=(-accel hvf -cpu host); else processor=(-accel tcg -cpu max,pauth-impdef=on); fi
+qemu-system-aarch64 -M virt "${processor[@]}" -smp 2 -m 1024 -display none -monitor none \
+  -serial "file:$run/console" -bios edk2-aarch64-code.fd \
+  -drive "file=$run/disk.qcow2,if=virtio" -drive "file=$run/seed.iso,if=virtio,format=raw,readonly=on" \
+  -nic "user,model=virtio,hostfwd=tcp:127.0.0.1:$ssh_port-:22,hostfwd=tcp:127.0.0.1:$reflector_port-:2222" &
+machine=$!
+
+cat >"$run/config" <<END
+Host other-machine
+  Port $ssh_port
+  User tester
+  IdentityFile $run/user
+Host client stranger
+  Port $reflector_port
+  User git
+Host client
+  IdentityFile $run/client
+Host stranger
+  IdentityFile $run/stranger
+Host *
+  HostName 127.0.0.1
+  IdentitiesOnly yes
+  IdentityAgent none
+  UserKnownHostsFile $run/known
+  GlobalKnownHostsFile /dev/null
+END
+echo "[127.0.0.1]:$ssh_port $(cat "$run/host.pub")" >"$run/known"
+
+echo "Starting the other machine"
+there() { ssh -F "$run/config" -o BatchMode=yes -o ConnectTimeout=20 other-machine "$@"; }
+for ((try = 0; ; try++)); do
+  there 'systemctl --user show-environment' >/dev/null 2>&1 && break
+  kill -0 "$machine" 2>/dev/null || { echo "The other machine stopped" >&2; exit 1; }
+  ((try < 100)) || { echo "The other machine didn't come up; see build/other-machine/console.log" >&2; exit 1; }
+  sleep 3
+done
+there 'mkdir -p bin && tar xzf - -C bin && chmod +x bin/git-reflector' <"$cache/$archive"
+there 'bin/git-reflector init' >/dev/null
+there 'umask 077; cat > .ssh/upstream; cat /dev/null' <"$run/user"
+there 'cat > "$(bin/git-reflector config-path)"' <<END
+listen = "0.0.0.0:2222"
+control_socket = true
+
+[identities]
+client = ["$(cat "$run/client.pub")"]
+
+[upstream_credentials]
+here = [{ key_file = "~/.ssh/upstream" }]
+
+[hosts."127.0.0.1"]
+keys = ["$(cut -d' ' -f1,2 "$run/host.pub")"]
+
+[[upstream_paths]]
+url = "tester@127.0.0.1:**"
+mode = "filesystem"
+
+[[rewrites]]
+path = "/here/*"
+url = "tester@127.0.0.1:/srv/*"
+
+[[repositories]]
+identities = ["client"]
+url = "tester@127.0.0.1:/srv/asks-first"
+upstream_credential = "here"
+confirm = true
+END
+there 'bin/git-reflector validate && bin/git-reflector service install'
+there 'bin/git-reflector host-key' | sed -n 's/^[^ ]* \(ssh-ed25519 [^ ]*\).*/\1/p' | head -1 |
+  sed "s/^/[127.0.0.1]:$reflector_port /" >>"$run/known"
+
+export TEST_RUNNER_GIT_REFLECTOR_OTHER_MACHINE="$run/config"
+export TEST_RUNNER_GIT_REFLECTOR_OTHER_MACHINE_PROCESS="$machine"
+if [[ "${1:-}" == --wait ]]; then echo "Up: $run/config, process $machine"; wait "$machine"; exit; fi
+Scripts/test-app -only-testing:GitReflectorTests/AnotherMachine "$@"

@@ -367,6 +367,34 @@ nonisolated final class FakeService: @unchecked Sendable {
         }
     }
 
+    @Test func saysWhyTheControlSocketWasntTurnedOn() async throws {
+        let harness = Harness()
+        try "control_socket = 3\n".write(to: harness.service.configFile, atomically: true, encoding: .utf8)
+        let model = harness.model()
+        await model.refreshService()
+        model.turnOnControlSocket()
+        try await eventually { !model.isChangingService && model.serviceReport != nil }
+        #expect(model.serviceReport?.failed == true)
+        #expect(model.serviceReport?.said.contains("Line 1") == true)
+        #expect(!model.controlSocketWaitsForRestart)
+    }
+
+    /// In a folder that takes no new files the configuration can be read and not replaced.
+    @Test func saysWhyTheFileWasntWritten() async throws {
+        let service = FakeService()
+        try Self.starter.write(to: service.configFile, atomically: true, encoding: .utf8)
+        let files = FileManager.default
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: service.folder.path)
+        defer { try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: service.folder.path) }
+        do {
+            _ = try await service.host.turnOnControlSocket(in: service.configFile.path, checkingWith: nil)
+            Issue.record("it was written")
+        } catch ServiceFailure.notWritten(let path, _) {
+            #expect(path == service.configFile.path)
+        }
+        #expect(try String(contentsOf: service.configFile, encoding: .utf8) == Self.starter)
+    }
+
     /// A configuration kept elsewhere and linked to stays a link, and the file it leads to
     /// is the one that changes.
     @Test func writesThroughALink() async throws {

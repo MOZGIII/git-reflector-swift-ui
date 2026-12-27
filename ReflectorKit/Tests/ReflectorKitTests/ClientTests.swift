@@ -149,6 +149,17 @@ import Testing
         #expect(reflector.requests.first == "DELETE /transfers/a%2Fb%20c")
     }
 
+    /// A name goes into the path as one segment, whatever is in it: with a slash or a question
+    /// mark let through, one request would become another.
+    @Test func asksOfNoOtherThanTheOneNamed() async throws {
+        defer { reflector.stop() }
+        for id in ["p1/seen", "p1?x", "p1#x", "../prompts/p1", "p 1%2F"] {
+            await #expect(throws: ControlError.self) { try await client.answerPrompt(id: id, .allow) }
+        }
+        #expect(reflector.requests.count == 5)
+        #expect(reflector.requests.allSatisfy { !$0.contains("p1/") && !$0.contains("?") && !$0.contains("#") })
+    }
+
     @Test func tellsWhetherItAnswersPrompts() async throws {
         defer { reflector.stop() }
         var watching = client.stream(answersPrompts: false).makeAsyncIterator()

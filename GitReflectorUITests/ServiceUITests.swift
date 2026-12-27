@@ -187,6 +187,49 @@ nonisolated final class ServiceUITests: XCTestCase {
     }
 
     /// What git-reflector says when it fails is what the pane shows.
+    /// The same two, picked in the panel of the system: a program is a file, a configuration a
+    /// file or the folder it is in.
+    @MainActor func testChoosesTheGitReflectorAndTheConfiguration() throws {
+        // By its real name: the panel says /private/var where the test says /var.
+        let elsewhere = URL(fileURLWithPath: try real(folder.path)).appending(path: "elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try script(named: "other-reflector", "#!/bin/sh\n")
+        let other = elsewhere.deletingLastPathComponent().appending(path: "other-reflector").path
+
+        app.launch()
+        XCTAssertTrue(app.staticTexts["No reflector"].waitForExistence(timeout: 10))
+        app.typeKey(",", modifierFlags: .command)
+        let tab = app.toolbars.buttons["Service"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5))
+        tab.click()
+        choose(other, with: "choose-program")
+        choose(elsewhere.path, with: "choose-config")
+
+        XCTAssertEqual(try real(app.textFields["git-reflector"].value), other)
+        XCTAssertEqual(try real(app.textFields["Configuration"].value), elsewhere.path)
+    }
+
+    /// What a field says, by its real name.
+    private func real(_ value: Any?) throws -> String {
+        let path = try XCTUnwrap(realpath(try XCTUnwrap(value as? String), nil))
+        defer { free(path) }
+        return String(cString: path)
+    }
+
+    /// Types a path into the panel that a button opens, and takes it.
+    @MainActor private func choose(_ path: String, with button: String) {
+        app.buttons[button].click()
+        let panel = app.dialogs.firstMatch
+        XCTAssertTrue(panel.waitForExistence(timeout: 10))
+        app.typeKey("g", modifierFlags: [.command, .shift])
+        app.typeText(path + "\n")
+        let choose = panel.buttons["Choose"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: choose)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
+        choose.click()
+        XCTAssertTrue(panel.waitForNonExistence(timeout: 10))
+    }
+
     @MainActor func testSaysWhatGitReflectorSaidWhenItFails() throws {
         try script(named: "git-reflector", "#!/bin/sh\necho 'error: no configuration found' >&2\nexit 1\n")
         try reflector.start()

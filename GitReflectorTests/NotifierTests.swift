@@ -675,6 +675,19 @@ nonisolated final class Answers: @unchecked Sendable {
         #expect(model.notices.count == 2)
     }
 
+    @Test func keepsWhyALiveActivityCouldntBeStarted() async throws {
+        let harness = Harness()
+        let model = try await harness.connectedModel()
+        model.unknownKeyNotices.asLiveActivity = true
+        harness.activities.fail(with: "Too many")
+        harness.reflector.send(Fixture.unknownKeySeen("k2", revision: 2))
+        try await eventually { model.liveActivityFailure == "Too many" }
+        harness.activities.fail(with: nil)
+        harness.reflector.send(Fixture.unknownKeySeen("k3", revision: 3))
+        try await eventually { harness.activities.events.contains("show key/k3") }
+        #expect(model.liveActivityFailure == nil)
+    }
+
     @Test func aLiveActivityStaysWhenToldTo() async throws {
         let harness = Harness()
         harness.timersRunOut.value = true

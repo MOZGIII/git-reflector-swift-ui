@@ -52,6 +52,16 @@
         }
       }
     },
+    "%@ · From %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ · From %2$@"
+          }
+        }
+      }
+    },
     "%@ couldn't be read: %@" : {
       "localizations" : {
         "en" : {
@@ -967,6 +977,9 @@
           }
         }
       }
+    },
+    "Refused in" : {
+
     },
     "Refused, over the limit" : {
 

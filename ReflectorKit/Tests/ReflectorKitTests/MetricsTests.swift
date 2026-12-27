@@ -36,6 +36,18 @@ import Testing
         #expect(metrics.samples == [.init(name: "fine", value: 2)])
     }
 
+    @Test(arguments: [#"a{x} 1"#, #"a{x=1} 1"#, #"a{x="1} 1"#, #"a{x="1""#, "{x=\"1\"} 1", "a{"])
+    func passesOverLabelsThatAreNone(line: String) {
+        #expect(Metrics(text: line + "\nfine 2\n").value("fine") == 2)
+        #expect(Metrics(text: line).value("a") == nil)
+    }
+
+    @Test func addsUpWhatHasNoSuchLabel() {
+        let sums = Metrics(text: "a{x=\"1\"} 1\na 2\na{y=\"1\"} 3\n").sums("a", by: "x")
+        #expect(sums.map(\.label) == ["1", ""])
+        #expect(sums.map(\.value) == [1, 5])
+    }
+
     @Test func readsNumbersThatAreNoNumbers() {
         let metrics = Metrics(text: "a +Inf\nb -Inf\nc NaN\n")
         #expect(metrics.value("a") == .infinity)

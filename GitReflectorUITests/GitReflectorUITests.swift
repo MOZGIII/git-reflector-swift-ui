@@ -923,6 +923,9 @@ nonisolated final class GitReflectorUITests: XCTestCase {
         let agent = XCUIApplication(bundleIdentifier: Self.menuBarAgent)
         XCTAssertTrue(agent.staticTexts["dev-box wants to push"].waitForExistence(timeout: 5))
         XCTAssertTrue(agent.staticTexts["git@example.com:team/service"].exists)
+        XCTAssertTrue(agent.staticTexts["Refused in"].exists)
+        XCTAssertTrue(agent.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'From '")).firstMatch.exists)
+        XCTAssertTrue(agent.buttons["Deny"].exists)
         agent.buttons["Allow"].firstMatch.click()
 
         wait("the reflector to be told") {
@@ -969,6 +972,48 @@ nonisolated final class GitReflectorUITests: XCTestCase {
             URL(string: "git-reflector-swift-ui://answer?prompt=main/p1&answer=allow&token=guessed")!)
         XCTAssertEqual(reflector.requests.filter { $0.contains("answer") }, [])
         XCTAssertTrue(liveActivity.exists)
+    }
+
+    /// An unknown key and a refusal, as macOS draws them: what each card says, and what its
+    /// buttons do.
+    @MainActor func testShowsAnUnknownKeyAndARefusalAsLiveActivities() throws {
+        try XCTSkipUnless(Self.hasLiveActivities, "macOS has Live Activities of apps from 27.3")
+        reflector.restart(with: MockReflector.state())
+        app.launchArguments += [
+            "-showsUnknownKeysAsLiveActivities", "<true/>", "-showsRefusalsAsLiveActivities", "<true/>",
+        ]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        let agent = XCUIApplication(bundleIdentifier: Self.menuBarAgent)
+        let now = Int(Date.now.timeIntervalSince1970)
+
+        reflector.change([
+            "type": "unknown_key_seen", "id": "k9",
+            "unknown_key": [
+                "key": "ssh-ed25519 AAAAC3Nz another@laptop", "fingerprint": "SHA256:another", "attempts": 1,
+                "first_seen": now, "last_seen": now, "last_peer": "192.0.2.201:41000", "last_user": "git",
+            ] as [String: Any],
+        ])
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity for the key")
+        liveActivity.click()
+        XCTAssertTrue(agent.staticTexts["SHA256:another"].waitForExistence(timeout: 5))
+        agent.buttons["Dismiss"].firstMatch.click()
+        wait("the Live Activity to go") { !self.liveActivity.exists }
+
+        reflector.change([
+            "type": "access_refusal_seen", "id": "r9",
+            "access_refusal": MockReflector.accessRefusal(
+                identity: "dev-box", repository: "git@github.com:myorg/frontend", reason: "not_allowed", write: true,
+                firstSeen: now, lastSeen: now),
+        ])
+        XCTAssertTrue(liveActivity.waitForExistence(timeout: 10), "no Live Activity for the refusal")
+        liveActivity.click()
+        XCTAssertTrue(agent.staticTexts["git@github.com:myorg/frontend"].waitForExistence(timeout: 5))
+        agent.buttons["Show"].firstMatch.click()
+        // Shown means in the app, in its pane, and no longer by the menu bar.
+        wait("the app to come to the front") { self.app.state == .runningForeground }
+        XCTAssertTrue(app.staticTexts["Push refused: its rule allows fetching only"].waitForExistence(timeout: 5))
+        wait("the Live Activity to go") { !self.liveActivity.exists }
     }
 
     @MainActor func testShowsNoLiveActivityUnlessWanted() {
@@ -1028,6 +1073,50 @@ nonisolated final class GitReflectorUITests: XCTestCase {
 
         toggle.click()
         wait("macOS to give the login item up") { !isOn() }
+    }
+
+    /// The app as macOS starts it at login, with the event that says so: it is in the menu bar and
+    /// connected, and puts no window before a user who asked for none.
+    @MainActor func testOpensNoWindowWhenMacOSStartsItAtLogin() async throws {
+        let event = NSAppleEventDescriptor(
+            eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication), targetDescriptor: nil,
+            returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        event.setParam(
+            NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)), forKeyword: AEKeyword(keyAEPropData))
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.appleEvent = event
+        configuration.arguments = app.launchArguments
+        configuration.activates = false
+        // Opened from here the app gets this process's environment, and with XCTest's own in it it
+        // would take itself for the host of the unit tests, which stays off the reflector.
+        let mark = "XCTestConfigurationFilePath"
+        let marked = ProcessInfo.processInfo.environment[mark]
+        unsetenv(mark)
+        defer { if let marked { setenv(mark, marked, 1) } }
+        // The build under test, which is beside what runs the tests, and no other there may be.
+        var products = Bundle.main.bundleURL
+        products.deleteLastPathComponent()
+        let build = products.appending(path: "Git Reflector.app")
+        let started = try await NSWorkspace.shared.openApplication(at: build, configuration: configuration)
+        // XCTest waits forever to end an app it didn't start, so that isn't left to tearDown.
+        let process = started.processIdentifier
+        defer {
+            kill(process, SIGKILL)
+            wait("the app to end") { kill(process, 0) != 0 }
+            app = nil
+        }
+        XCTAssertEqual(started.bundleURL?.standardizedFileURL, build.standardizedFileURL)
+
+        wait("the app to connect") { self.reflector.requests.contains("POST /prompts/p1/seen") }
+        // Long enough for a window that would come after all.
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertEqual(app.windows.count, 0, "a window was opened at login")
+        XCTAssertEqual(started.activationPolicy, .accessory, "the app is in the Dock with no window")
+
+        // Opened by the user from then on, it has its window.
+        try await NSWorkspace.shared.openApplication(at: build, configuration: NSWorkspace.OpenConfiguration())
+        XCTAssertTrue(app.staticTexts["Connected"].waitForExistence(timeout: 10))
+        wait("the app to be in the Dock") { started.activationPolicy == .regular }
     }
 
     // MARK: - Settings

@@ -131,4 +131,20 @@ import Testing
                 == "# control_socket = true puts the socket where a client looks\nlisten = \"x\"\ncontrol_socket = true\n"
         )
     }
+
+    /// What looks like a table or the key, inside a string or an array, is neither.
+    @Test func readsPastValuesOfSeveralLines() throws {
+        let strings =
+            "a = \"\"\"\n[not a table]\ncontrol_socket = false \\\"\"\" still\n\"\"\"\nb = '''\n[nor this]\n'''\n"
+        #expect(try turnedOn(strings) == strings + "control_socket = true\n")
+        let array = "a = [\n  \"]\", # ]\n  '[',\n  \"\\\"]\",\n]\nb = { c = 1 }\n"
+        #expect(try turnedOn(array) == array + "control_socket = true\n")
+    }
+
+    @Test func knowsTheKeyInQuotesAndNotItsNamesakes() throws {
+        #expect(try turnedOn("\"control_socket\" = false\n") == "\"control_socket\" = true\n")
+        #expect(try turnedOn("'control_socket'=false # off\n") == "'control_socket'=true # off\n")
+        #expect(
+            try turnedOn("control_socket_mode = 1\n") == "control_socket_mode = 1\ncontrol_socket = true\n")
+    }
 }

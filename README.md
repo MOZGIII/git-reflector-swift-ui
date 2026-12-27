@@ -231,7 +231,9 @@ That is the scheme's Test action, Command-U in Xcode, and it runs three sets of 
   ReflectorKit` runs these alone, in a second.
 - **The app's** (`GitReflectorTests`): what the app does with the reflector's state, against a
   fake one that the test drives: connecting and connecting again, prompts, notifications, the
-  transfers that ended, the settings. And pictures of the panes, in light and in dark.
+  transfers that ended, the settings. What each screen says and what its buttons do, read and
+  pressed the way VoiceOver would, with no window on the screen (`Screen.swift`). And pictures of
+  the panes, in light and in dark.
 - **The UI's** (`GitReflectorUITests`): the app itself, started against the mock reflector and
   used as a user would, down to what the reflector was then asked.
 
@@ -249,6 +251,12 @@ launchctl, and a file to take for the launch agent.
 The tests of the way over SSH run a real `sshd` on the loopback interface, as you, on a port and
 with keys made for the test. The app is told of it with `GIT_REFLECTOR_SSH_CONFIG`, a file that
 ssh reads in place of your own configuration.
+
+For a reflector that really is on another machine there is `Scripts/test-remote`. It starts
+Debian in [QEMU](https://www.qemu.org) (`brew install qemu`), installs a git-reflector release
+there as a service, and runs `AnotherMachine` of the app's tests against it: the way there, a client that asks and is
+answered, a reflector that restarts, a machine that falls silent. The first run downloads some
+400 MB; after that it takes about three minutes. Other runs pass these tests over.
 
 ### Pictures of the panes
 
